@@ -35,6 +35,9 @@ replace tags with `update_trade_tags`. Neither option can overwrite existing not
 change other trade fields or place orders. Use **Open MCP guide**
 in Settings, or call `get_mcp_guide` from your connected assistant for the workflow.
 
+For a Daily Journal date, Read/Write can append text with `append_journal_day_note`
+and add a PDF, PNG, JPEG or WebP (up to 8 MiB) to **Files** with `add_journal_day_attachment`.
+
 Read/Write can also create templates for the editor’s **Insert template** menu. It
 cannot edit or delete existing templates. You can create up to five connections in
 Settings. Use the switch next to a connection to pause it without replacing its

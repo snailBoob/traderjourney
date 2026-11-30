@@ -2,7 +2,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { plannedR, tradeR, type AnnotatedTrade } from "@traderjourney/core";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { accounts, db, journalDays, snapshots, trades } from "@/db";
+import { accounts, attachments, db, journalDays, snapshots, trades } from "@/db";
+import {
+  attachmentMime,
+  MAX_ATTACHMENT_BASE64_LENGTH,
+  MAX_ATTACHMENT_SIZE,
+} from "@/lib/attachment-validation";
+import { newId, nowIso } from "./ids";
 import { MCP_GUIDE, type McpAccess } from "@/lib/mcp-settings";
 import { getTimeZone } from "./settings";
 import { getTradeByKey, queryTrades, rowToTrade } from "./trades-query";
@@ -118,6 +124,66 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
   );
 
   if (access === "read-write") {
+    server.registerTool(
+      "append_journal_day_note",
+      {
+        description:
+          "Append a paragraph to the daily journal note for a date. Creates the note if missing and preserves existing text.",
+        annotations: { ...annotations, readOnlyHint: false, idempotentHint: false },
+        inputSchema: { date, note: z.string().trim().min(1).max(100000) },
+      },
+      ({ date, note }) =>
+        db.transaction(
+          (tx) => {
+            const day = tx
+              .select({ note: journalDays.note })
+              .from(journalDays)
+              .where(eq(journalDays.date, date))
+              .get();
+            const values = {
+              note: day?.note ? `${day.note}\n\n${note}` : note,
+              updatedAt: nowIso(),
+            };
+            if (values.note.length > 100000)
+              return failure("Combined daily note must be at most 100,000 characters.");
+            tx.insert(journalDays)
+              .values({ date, ...values })
+              .onConflictDoUpdate({ target: journalDays.date, set: values })
+              .run();
+            return result({ date, appended: true });
+          },
+          { behavior: "immediate" },
+        ),
+    );
+    server.registerTool(
+      "add_journal_day_attachment",
+      {
+        description:
+          "Add a file to Files on the selected daily journal date. Accepts PDF, PNG, JPEG or WebP up to 8 MiB. Returns file metadata.",
+        annotations: { ...annotations, readOnlyHint: false, idempotentHint: false },
+        inputSchema: {
+          date,
+          name: z.string().trim().min(1).max(200).describe("Display filename"),
+          base64: z
+            .string()
+            .min(1)
+            .max(MAX_ATTACHMENT_BASE64_LENGTH)
+            .describe("Standard padded base64 file contents, without a data URL prefix"),
+        },
+      },
+      ({ date, name, base64 }) => {
+        const data = Buffer.from(base64, "base64");
+        if (data.length > MAX_ATTACHMENT_SIZE || data.toString("base64") !== base64)
+          return failure("Provide a base64-encoded file up to 8 MiB.");
+        const mime = attachmentMime(data);
+        if (!mime) return failure("Supported files: PNG, JPEG, WebP and PDF.");
+        const file = { id: newId(), name, mime, size: data.length };
+        db.insert(attachments)
+          .values({ ...file, ownerType: "day", ownerId: date, data, createdAt: nowIso() })
+          .run();
+        return result({ date, ...file });
+      },
+    );
     server.registerTool(
       "append_trade_note",
       {

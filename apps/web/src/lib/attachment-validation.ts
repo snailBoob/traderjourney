@@ -1,4 +1,5 @@
 export const MAX_ATTACHMENT_SIZE = 8 * 1024 * 1024;
+export const MAX_ATTACHMENT_BASE64_LENGTH = 4 * Math.ceil(MAX_ATTACHMENT_SIZE / 3);
 /** Determine the allowlisted type from bytes, not a filename or browser-supplied MIME type. */
 export function attachmentMime(bytes: Uint8Array): string | null {
   const starts = (a: number[]) => a.every((v, i) => bytes[i] === v);

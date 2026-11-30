@@ -2,6 +2,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { handler } from "@/server/api";
 import { createJournalMcpServer } from "@/server/journal-mcp";
 import { authorizeMcp } from "@/server/mcp-connections";
+import { MAX_ATTACHMENT_BASE64_LENGTH } from "@/lib/attachment-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,11 @@ const handleMessage = handler(
   async (request: Request) => {
     const access = authorize(request);
     if (access instanceof Response) return access;
-    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      enableJsonResponse: true,
+      maxRequestBodySize:
+        access === "read-write" ? MAX_ATTACHMENT_BASE64_LENGTH + 16384 : undefined,
+    });
     const publicUrl = new URL(request.url);
     // Next may use its internal listener hostname in request.url.
     publicUrl.host = request.headers.get("host") ?? publicUrl.host;

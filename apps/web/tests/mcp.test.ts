@@ -364,6 +364,43 @@ it("manages independent tokens and only allows Read/Write to add weekly reviews"
       .some((row) => row.name === "Weekly AI reviews"),
   ).toBe(false);
   const change = { key: "trade-b", remove: ["breakout"], add: ["retest"] };
+  const day = { date: "2026-05-03" };
+  const paragraph = { ...day, note: "Morning plan" };
+  const pdf = Buffer.from("%PDF-1.7\n%%EOF");
+  const file = { ...day, name: "plan.pdf", base64: pdf.toString("base64") };
+  expect(await invoke(reader.token, "append_journal_day_note", paragraph)).toMatchObject({
+    isError: true,
+  });
+  expect(await invoke(reader.token, "add_journal_day_attachment", file)).toMatchObject({
+    isError: true,
+  });
+  for (const note of [paragraph.note, "Evening review"]) {
+    expect(await invoke(writer.token, "append_journal_day_note", { ...day, note })).toMatchObject({
+      structuredContent: { appended: true },
+    });
+  }
+  expect((await call("get_journal_day", day)).structuredContent.note).toBe(
+    "Morning plan\n\nEvening review",
+  );
+  expect(
+    await invoke(writer.token, "add_journal_day_attachment", { ...file, base64: "dGV4dA==" }),
+  ).toMatchObject({
+    isError: true,
+  });
+  const uploaded = (await invoke(writer.token, "add_journal_day_attachment", file))
+    .structuredContent;
+  expect(data.db.select().from(data.attachments).all()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: uploaded.id,
+        ownerType: "day",
+        ownerId: day.date,
+        name: file.name,
+        mime: "application/pdf",
+        data: pdf,
+      }),
+    ]),
+  );
   expect(await invoke(reader.token, "update_trade_tags", change)).toMatchObject({ isError: true });
   expect(await invoke(writer.token, "update_trade_tags", { ...change, add: [" "] })).toMatchObject({
     isError: true,
