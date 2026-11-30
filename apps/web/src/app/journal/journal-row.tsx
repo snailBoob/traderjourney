@@ -29,7 +29,6 @@ export function JournalRow({
   onEdit,
   onRefresh,
   onDelete,
-  onLightbox,
   strategyNames,
   detailRefreshToken,
   onEditTrade,
@@ -47,7 +46,6 @@ export function JournalRow({
   onEdit: () => void;
   onRefresh: () => void;
   onDelete: () => void;
-  onLightbox: (id: string) => void;
   strategyNames: { id: string; name: string }[];
   detailRefreshToken: number;
   onEditTrade: (tradeKey: string) => void;
@@ -173,7 +171,6 @@ export function JournalRow({
                 refreshDetail();
               }}
               onDelete={onDelete}
-              onLightbox={onLightbox}
             />
           </td>
         </tr>

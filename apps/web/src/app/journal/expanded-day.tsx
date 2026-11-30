@@ -1,6 +1,7 @@
 "use client";
 
 import { EquityArea } from "@/components/charts/equity-area";
+import { AttachmentPreview } from "@/components/attachment-preview";
 import { ScreenshotGrid } from "@/components/journal-quick-edit-modal";
 import { Pnl } from "@/components/pnl";
 import { Markdown } from "@/components/rich-editor";
@@ -23,7 +24,6 @@ export function ExpandedDay({
   savedTrade,
   onRefresh,
   onDelete,
-  onLightbox,
 }: {
   data?: DayPayload | null;
   loading: boolean;
@@ -32,8 +32,8 @@ export function ExpandedDay({
   savedTrade: { key: string; revision: number } | null;
   onRefresh: () => void;
   onDelete: () => void;
-  onLightbox: (id: string) => void;
 }) {
+  const [preview, setPreview] = useState<DayPayload["attachments"][number] | null>(null);
   if (loading || !data)
     return (
       <div className="py-4">
@@ -160,15 +160,34 @@ export function ExpandedDay({
         {hasScreenshots && (
           <div className="card-sheen min-w-0 h-full rounded-xl border border-border/70 bg-card p-4 text-card-foreground">
             <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Screenshots
+              Files
             </div>
             <div className="mt-3">
-              <ScreenshotGrid singleRow attachments={data.attachments} onLightbox={onLightbox} />
+              <ScreenshotGrid
+                singleRow
+                allowPdf
+                attachments={data.attachments}
+                onLightbox={(id) => setPreview(data.attachments.find((a) => a.id === id) ?? null)}
+              />
             </div>
           </div>
         )}
       </div>
       <TradeTable trades={data.trades} onEditTrade={onEditTrade} savedTrade={savedTrade} />
+      <Dialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
+        <DialogContent className="max-w-6xl">
+          <DialogTitle>{preview?.name}</DialogTitle>
+          {preview && (
+            <AttachmentPreview
+              key={preview.id}
+              src={`/api/attachments/${preview.id}`}
+              name={preview.name}
+              mime={preview.mime}
+              onClose={() => setPreview(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

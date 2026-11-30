@@ -11,7 +11,6 @@ import { FilterBar, useFilters } from "@/components/filter-bar";
 import { JournalQuickEditModal as JournalModal } from "@/components/journal-quick-edit-modal";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { saveUiPreference, useUiPreferences } from "@/lib/ui-preferences-client";
 import { useApi } from "@/lib/use-api";
@@ -26,7 +25,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, rectSortingStrategy } from "@dnd-kit/sortable";
 import { dayKeyOf } from "@traderjourney/core";
-import { ArrowUpDown, Columns3, X } from "lucide-react";
+import { ArrowUpDown, Columns3 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import {
   Suspense,
@@ -107,7 +106,6 @@ function Journal() {
     focusNote?: boolean;
     focusSession?: boolean;
   } | null>(null);
-  const [lightbox, setLightbox] = useState<string | null>(null);
   const [detailRefreshToken, setDetailRefreshToken] = useState(0);
   const [editTradeRequestedKey, setEditTradeRequestedKey] = useState<string | null>(null);
   const [savedTrade, setSavedTrade] = useState<{ key: string; revision: number } | null>(null);
@@ -415,7 +413,6 @@ function Journal() {
                     onEdit={() => setModal({ date: day.date, mode: "edit", focusNote: true })}
                     onRefresh={refresh}
                     onDelete={() => setExpanded(null)}
-                    onLightbox={setLightbox}
                     strategyNames={data.strategies}
                     detailRefreshToken={detailRefreshToken}
                     onEditTrade={setEditTradeRequestedKey}
@@ -492,26 +489,6 @@ function Journal() {
           refresh();
         }}
       />
-      <Dialog open={lightbox !== null} onOpenChange={(open) => !open && setLightbox(null)}>
-        <DialogContent className="max-w-6xl p-2">
-          <button
-            type="button"
-            aria-label="Close image"
-            className="absolute right-3 top-3 z-10 rounded bg-background/80 p-1"
-            onClick={() => setLightbox(null)}
-          >
-            <X className="size-4" />
-          </button>
-          {lightbox && (
-            <img
-              src={`/api/attachments/${lightbox}`}
-              alt="Journal screenshot"
-              className="max-h-[85vh] w-full cursor-pointer object-contain"
-              onClick={() => setLightbox(null)}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
