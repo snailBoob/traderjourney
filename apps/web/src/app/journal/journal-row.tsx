@@ -69,9 +69,10 @@ export function JournalRow({
       <span className="text-muted-foreground">—</span>
     ),
     trades: day.stats ? day.stats.trades : "—",
-    totalRealizedR: day.totalRealizedR == null
-      ? "—"
-      : `${day.totalRealizedR > 0 ? "+" : ""}${Number(day.totalRealizedR.toFixed(2))}R`,
+    totalRealizedR:
+      day.totalRealizedR == null
+        ? "—"
+        : `${day.totalRealizedR > 0 ? "+" : ""}${Number(day.totalRealizedR.toFixed(2))}R`,
     winrate: day.stats
       ? fmtPercent(day.stats.trades ? day.stats.wins / day.stats.trades : null, 0)
       : "—",
