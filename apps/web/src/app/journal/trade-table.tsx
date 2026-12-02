@@ -7,21 +7,13 @@ import { Pnl } from "@/components/pnl";
 import { MonetaryValue } from "@/components/privacy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+
 import { saveUiPreference, useUiPreferences } from "@/lib/ui-preferences-client";
 import { fmtDuration, fmtMoney, fmtNumber, fmtPercent } from "@/lib/utils";
-import {
-  DndContext,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import { SortableContext, arrayMove, rectSortingStrategy } from "@dnd-kit/sortable";
+import { ColumnMenu, ColumnHeading, ColumnDrag } from "@/components/table-columns";
+import * as Popover from "@radix-ui/react-popover";
 import { ChevronDown, ChevronUp, FileImage, ListOrdered } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
-import { SortableColumnItem } from "./sortable-column-item";
+import { Fragment, useEffect, useState } from "react";
 import type { TradeRow } from "./types";
 import { ExcursionCell } from "@/components/excursion-cell";
 
@@ -72,13 +64,10 @@ export function TradeTable({
     ? trades.findIndex((trade) => trade.key === expandedTradeKey)
     : -1;
   const tradesToRender = trades;
-  const [showColumns, setShowColumns] = useState(false);
-  const columnControlsRef = useRef<HTMLDivElement>(null);
   const [columnOrder, setColumnOrder] = useState<string[]>([...JOURNAL_TRADE_COLUMN_IDS]);
   const [visibleColumns, setVisibleColumns] = useState<Set<string>>(
     new Set(JOURNAL_TRADE_COLUMN_IDS),
   );
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   useEffect(() => {
     const savedOrder = uiPreferences?.preferences.journalTradesColumnOrder;
     if (Array.isArray(savedOrder)) {
@@ -97,28 +86,6 @@ export function TradeTable({
     uiPreferences?.preferences.journalTradesColumnOrder,
     uiPreferences?.preferences.journalTradesColumnVisibility,
   ]);
-  useEffect(() => {
-    if (!showColumns) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && columnControlsRef.current?.contains(target)) return;
-      setShowColumns(false);
-    };
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
-  }, [showColumns]);
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    setColumnOrder((current) => {
-      const oldIndex = current.indexOf(String(active.id));
-      const newIndex = current.indexOf(String(over.id));
-      if (oldIndex < 0 || newIndex < 0) return current;
-      const next = arrayMove(current, oldIndex, newIndex);
-      void saveUiPreference("journalTradesColumnOrder", next);
-      return next;
-    });
-  };
   const toggleVisible = (id: string, value: boolean) => {
     setVisibleColumns((current) => {
       const next = new Set(current);
@@ -256,51 +223,35 @@ export function TradeTable({
   };
   return (
     <div className="min-w-0">
-      <div ref={columnControlsRef}>
+      <div>
         <div className="mb-2 flex items-center gap-1.5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Trades
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            title="Reorder columns"
-            aria-label="Reorder columns"
-            aria-pressed={showColumns}
-            className="h-7 w-7 text-muted-foreground hover:bg-accent hover:text-foreground"
-            onClick={() => setShowColumns((value) => !value)}
-          >
-            <ListOrdered className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-        {showColumns && (
-          <Card className="mb-3">
-            <CardContent className="space-y-2 py-3">
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={handleDragEnd}
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                title="Reorder columns"
+                aria-label="Reorder columns"
+                className="h-7 w-7 text-muted-foreground hover:bg-accent hover:text-foreground"
               >
-                <SortableContext items={columnOrder} strategy={rectSortingStrategy}>
-                  <div className="flex flex-wrap gap-2">
-                    {columnOrder.map((id) => (
-                      <SortableColumnItem
-                        key={id}
-                        id={id}
-                        label={
-                          JOURNAL_TRADE_COLUMNS.find(([columnId]) => columnId === id)?.[1] ?? id
-                        }
-                        visible={visibleColumns.has(id)}
-                        onVisible={(value) => toggleVisible(id, value)}
-                      />
-                    ))}
-                  </div>
-                </SortableContext>
-              </DndContext>
-            </CardContent>
-          </Card>
-        )}
+                <ListOrdered className="h-3.5 w-3.5" />
+              </Button>
+            </Popover.Trigger>
+            <ColumnMenu
+              side="top"
+              items={columnOrder.map((id) => ({
+                id,
+                label: JOURNAL_TRADE_COLUMNS.find(([k]) => k === id)?.[1] ?? id,
+                visible: visibleColumns.has(id),
+                toggle: () => toggleVisible(id, !visibleColumns.has(id)),
+              }))}
+            />
+          </Popover.Root>
+        </div>
       </div>
       <div className="card-sheen min-w-0 rounded-xl border border-border/70 bg-card p-4 max-lg:p-1 text-card-foreground">
         {!trades.length ? (
@@ -309,101 +260,114 @@ export function TradeTable({
           </div>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border/70 bg-background">
-            <AdaptiveEntryTable
-              className="entry-table w-full text-sm"
-              columns={columnOrder
-                .filter((id) => visibleColumns.has(id))
-                .map((id) => ({
-                  id,
-                  label: JOURNAL_TRADE_COLUMNS.find(([key]) => key === id)?.[1] ?? id,
-                }))}
+            <ColumnDrag
+              order={columnOrder}
+              onOrder={(next) => {
+                setColumnOrder(next);
+                void saveUiPreference("journalTradesColumnOrder", next);
+              }}
             >
-              <thead className="border-b">
-                <tr>
-                  {columnOrder
-                    .filter((id) => visibleColumns.has(id))
-                    .map((id) => (
-                      <th
-                        key={id}
-                        className="whitespace-nowrap px-2 py-2 text-left font-medium text-muted-foreground"
-                      >
-                        {JOURNAL_TRADE_COLUMNS.find(([columnId]) => columnId === id)?.[1] ?? id}
-                      </th>
-                    ))}
-                  <th className="w-8 px-1" aria-label="Snapshot" />
-                  <th className="w-8 px-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {tradesToRender.map((t, index) => (
-                  <Fragment key={t.key}>
-                    <AdaptiveEntryRow
-                      afterExpanded={expandedTradeIndex >= 0 && index > expandedTradeIndex}
-                      fields={columnOrder
-                        .filter((id) => visibleColumns.has(id))
-                        .map((id) => ({
-                          id,
-                          label: JOURNAL_TRADE_COLUMNS.find(([key]) => key === id)?.[1] ?? id,
-                          value: cell(id, t),
-                        }))}
-                      expanded={expandedTradeKey === t.key}
-                      onToggle={() =>
-                        setExpandedTradeKey((current) => (current === t.key ? null : t.key))
-                      }
-                      indicator={
-                        t.hasSnapshot ? (
-                          <FileImage className="size-4" aria-label="Snapshot saved" />
-                        ) : null
-                      }
-                    />
-                    <tr
-                      className={`desktop-entry-row cursor-pointer border-b transition-colors last:border-0 hover:bg-muted/50 ${expandedTradeIndex >= 0 && index > expandedTradeIndex ? "entry-after-expanded" : ""}`}
-                      onClick={() =>
-                        setExpandedTradeKey((current) => (current === t.key ? null : t.key))
-                      }
-                      aria-expanded={expandedTradeKey === t.key}
-                    >
-                      {columnOrder
-                        .filter((id) => visibleColumns.has(id))
-                        .map((id) => (
-                          <td key={id} className="whitespace-nowrap px-2 py-3 align-middle tnum">
-                            {cell(id, t)}
-                          </td>
-                        ))}
-                      <td className="w-8 px-1 py-3 text-center">
-                        {t.hasSnapshot ? (
-                          <FileImage
-                            className="mx-auto size-4 text-muted-foreground"
-                            aria-label="Snapshot saved"
-                          />
-                        ) : null}
-                      </td>
-                      <td className="w-8 px-2 py-3 text-right text-muted-foreground">
-                        {expandedTradeKey === t.key ? (
-                          <ChevronUp className="inline size-4" />
-                        ) : (
-                          <ChevronDown className="inline size-4" />
-                        )}
-                      </td>
-                    </tr>
-                    {expandedTradeKey === t.key && (
-                      <tr className="border-b bg-muted/10">
-                        <td
-                          colSpan={columnOrder.filter((id) => visibleColumns.has(id)).length + 2}
-                          className="entry-detail p-3"
+              <AdaptiveEntryTable
+                className="entry-table w-full text-sm"
+                columns={columnOrder
+                  .filter((id) => visibleColumns.has(id))
+                  .map((id) => ({
+                    id,
+                    label: JOURNAL_TRADE_COLUMNS.find(([key]) => key === id)?.[1] ?? id,
+                  }))}
+              >
+                <thead className="border-b">
+                  <tr>
+                    {columnOrder
+                      .filter((id) => visibleColumns.has(id))
+                      .map((id, index) => (
+                        <th
+                          key={id}
+                          className="whitespace-nowrap px-2 py-2 text-left font-medium text-muted-foreground"
                         >
-                          <ExpandedTrade
-                            key={savedTrade?.key === t.key ? savedTrade.revision : 0}
-                            tradeKey={t.key}
-                            onEdit={() => onEditTrade(t.key)}
+                          <ColumnHeading
+                            id={id}
+                            label={JOURNAL_TRADE_COLUMNS.find(([k]) => k === id)?.[1] ?? id}
+                            index={index}
+                            sorted={false}
                           />
+                        </th>
+                      ))}
+                    <th className="w-8 px-1" aria-label="Snapshot" />
+                    <th className="w-8 px-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {tradesToRender.map((t, index) => (
+                    <Fragment key={t.key}>
+                      <AdaptiveEntryRow
+                        afterExpanded={expandedTradeIndex >= 0 && index > expandedTradeIndex}
+                        fields={columnOrder
+                          .filter((id) => visibleColumns.has(id))
+                          .map((id) => ({
+                            id,
+                            label: JOURNAL_TRADE_COLUMNS.find(([key]) => key === id)?.[1] ?? id,
+                            value: cell(id, t),
+                          }))}
+                        expanded={expandedTradeKey === t.key}
+                        onToggle={() =>
+                          setExpandedTradeKey((current) => (current === t.key ? null : t.key))
+                        }
+                        indicator={
+                          t.hasSnapshot ? (
+                            <FileImage className="size-4" aria-label="Snapshot saved" />
+                          ) : null
+                        }
+                      />
+                      <tr
+                        className={`desktop-entry-row cursor-pointer border-b transition-colors last:border-0 hover:bg-muted/50 ${expandedTradeIndex >= 0 && index > expandedTradeIndex ? "entry-after-expanded" : ""}`}
+                        onClick={() =>
+                          setExpandedTradeKey((current) => (current === t.key ? null : t.key))
+                        }
+                        aria-expanded={expandedTradeKey === t.key}
+                      >
+                        {columnOrder
+                          .filter((id) => visibleColumns.has(id))
+                          .map((id) => (
+                            <td key={id} className="whitespace-nowrap px-2 py-3 align-middle tnum">
+                              {cell(id, t)}
+                            </td>
+                          ))}
+                        <td className="w-8 px-1 py-3 text-center">
+                          {t.hasSnapshot ? (
+                            <FileImage
+                              className="mx-auto size-4 text-muted-foreground"
+                              aria-label="Snapshot saved"
+                            />
+                          ) : null}
+                        </td>
+                        <td className="w-8 px-2 py-3 text-right text-muted-foreground">
+                          {expandedTradeKey === t.key ? (
+                            <ChevronUp className="inline size-4" />
+                          ) : (
+                            <ChevronDown className="inline size-4" />
+                          )}
                         </td>
                       </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
-            </AdaptiveEntryTable>
+                      {expandedTradeKey === t.key && (
+                        <tr className="border-b bg-muted/10">
+                          <td
+                            colSpan={columnOrder.filter((id) => visibleColumns.has(id)).length + 2}
+                            className="entry-detail p-3"
+                          >
+                            <ExpandedTrade
+                              key={savedTrade?.key === t.key ? savedTrade.revision : 0}
+                              tradeKey={t.key}
+                              onEdit={() => onEditTrade(t.key)}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </AdaptiveEntryTable>
+            </ColumnDrag>
           </div>
         )}
       </div>

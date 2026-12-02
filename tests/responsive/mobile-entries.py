@@ -86,18 +86,23 @@ with sync_playwright() as p:
         page.set_viewport_size({'width': 390, 'height': 844})
         visit(path)
         page.get_by_role('button', name='Columns', exact=True).click()
-        panel = page.locator('.mobile-column-panel')
+        panel = page.get_by_role('dialog', name='Columns')
         expect(panel).to_be_visible()
-        assert abs(panel.bounding_box()['y'] - page.locator('.journal-filter-bar').bounding_box()['y'] - page.locator('.journal-filter-bar').bounding_box()['height']) < 2
-        handles = panel.locator('button[aria-roledescription="sortable"]')
-        expected_first = handles.nth(1).get_attribute('aria-label')
+        anchor = page.get_by_role('button', name='Columns', exact=True)
+        panel.evaluate('(el) => Promise.all(el.getAnimations().map(a => a.finished))')
+        assert abs(panel.bounding_box()['y'] - anchor.bounding_box()['y'] - anchor.bounding_box()['height'] - 4) < 2
         n = len(writes)
-        touch_drag(page, handles.nth(0), handles.nth(1))
-        expect(handles.first).to_have_attribute('aria-label', expected_first)
+        anchor.click()
+        headings = page.locator('.adaptive-entry-heading button:visible')
+        expected_first = headings.nth(1).inner_text()
+        touch_drag(page, headings.first, headings.nth(1), hold=True)
+        expect(headings.first).to_have_text(expected_first)
+        anchor.click()
+        expect(panel.get_by_role('switch',checked=True).first).to_have_accessible_name(expected_first)
         assert len(writes) > n
         page.screenshot(path=str(OUT / f'{path}-columns.png'))
         # Check selection updates the actual per-entry data set.
-        checkbox = panel.get_by_role('checkbox').first
+        checkbox = panel.get_by_role('switch', name=expected_first, exact=True)
         checkbox.click()
         checked = checkbox.get_attribute('aria-checked')
         assert checked == 'false'
@@ -107,13 +112,15 @@ with sync_playwright() as p:
     page.locator(f'#journal-day-mobile-{date} .adaptive-entry-toggle').click()
     page.wait_for_load_state('networkidle')
     page.get_by_role('button', name='Reorder columns', exact=True).click()
-    handles = page.locator('.entry-detail button[aria-roledescription="sortable"]')
-    second_label = handles.nth(1).get_attribute('aria-label')
+    panel = page.get_by_role('dialog',name='Columns')
+    expect(panel).to_have_attribute('data-side','top')
+    panel.get_by_role('button',name='Close columns').click()
+    handles = page.locator('.entry-detail .adaptive-entry-heading button:visible')
+    second_label = handles.nth(1).inner_text()
     n = len(writes)
-    touch_drag(page, handles.first, handles.nth(1))
-    expect(handles.first).to_have_attribute('aria-label', second_label)
+    touch_drag(page, handles.first, handles.nth(1),hold=True)
+    expect(handles.first).to_have_text(second_label)
     assert writes[-1]['body']['key'] == 'journalTradesColumnOrder'
-    page.get_by_role('button', name='Reorder columns', exact=True).click()
     page.locator('.entry-detail .adaptive-entry-toggle').first.click()
     page.wait_for_load_state('networkidle')
     assert page.locator('.entry-detail').evaluate_all('(els)=>els.every(e=>e.scrollWidth<=e.clientWidth+1)')
@@ -293,15 +300,17 @@ with sync_playwright() as p:
         if path != 'notebook':
             page.get_by_role('button', name='Columns', exact=True).click()
             assert page.locator('.mobile-column-panel').count() == 0
-            handles = page.locator('button[aria-roledescription="sortable"]')
-            expected_first = handles.nth(1).get_attribute('aria-label')
+            page.keyboard.press('Escape')
+            handles = page.locator('thead button[title]:visible')
+            expected_label = handles.nth(1).inner_text()
             handles.first.scroll_into_view_if_needed()
             a, z = handles.first.bounding_box(), handles.nth(1).bounding_box()
             page.mouse.move(a['x'] + a['width']/2, a['y'] + a['height']/2)
             page.mouse.down()
+            expect(page.locator('[data-column-preview]')).to_be_visible()
             page.mouse.move(z['x'] + z['width']/2, z['y'] + z['height']/2, steps=20)
             page.mouse.up()
-            expect(handles.first).to_have_attribute('aria-label', expected_first)
+            expect(handles.first).to_have_text(expected_label)
         checks.append(f'{path}: desktop preserved; mouse column reorder')
 
     assert not errors, errors

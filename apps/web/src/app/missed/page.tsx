@@ -12,7 +12,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { postJson, useApi } from "@/lib/use-api";
 import { snapshotImageSrc } from "@/lib/snapshot-image";
 import { Columns3, Plus, X } from "lucide-react";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
 
 export default function MissedPage() {
   return (
@@ -55,8 +56,6 @@ function MissedContent() {
       setPendingSavedEntry(null);
     }
   }, [data, pendingSavedEntry]);
-  const [showColumns, setShowColumns] = useState(false);
-  const columnTriggerRef = useRef<HTMLDivElement>(null);
 
   const playbookName = (id: string | null) =>
     books?.playbooks.find((book) => book.id === id)?.name ?? "—";
@@ -97,186 +96,189 @@ function MissedContent() {
 
   return (
     <div>
-      <FilterBar
-        title="Missed trades"
-        scope="missed"
-        showSync
-        actions={
-          <div ref={columnTriggerRef}>
-            <Button variant="outline" size="sm" onClick={() => setShowColumns((value) => !value)}>
-              <Columns3 />
-              Columns
+      <Popover.Root>
+        <FilterBar
+          title="Missed trades"
+          scope="missed"
+          showSync
+          actions={
+            <Popover.Trigger asChild>
+              <Button variant="outline" size="sm">
+                <Columns3 />
+                Columns
+              </Button>
+            </Popover.Trigger>
+          }
+          primaryAction={
+            <Button
+              size="sm"
+              className="bg-black text-white hover:bg-black/90 hover:text-white dark:bg-white dark:text-black dark:hover:bg-white/90 dark:hover:text-black"
+              onClick={() => edit()}
+            >
+              <Plus />
+              Add missed trade
             </Button>
+          }
+        />
+
+        <div className="space-y-3 p-4">
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Number of missed trades</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <span className="text-xl font-semibold tnum">{totals.total}</span>
+                <span className="ml-2 text-xs text-muted-foreground">{selectedStrategyName}</span>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Back to entry %</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <span className="text-xl font-semibold tnum">{totals.backPercent}%</span>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Extended to 2R %</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <span className="text-xl font-semibold tnum">{totals.extendedPercent}%</span>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Rules followed %</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <span className="text-xl font-semibold tnum">
+                  {totals.rulesFollowedPercent === null ? "–" : `${totals.rulesFollowedPercent}%`}
+                </span>
+              </CardContent>
+            </Card>
           </div>
-        }
-        primaryAction={
-          <Button
-            size="sm"
-            className="bg-black text-white hover:bg-black/90 hover:text-white dark:bg-white dark:text-black dark:hover:bg-white/90 dark:hover:text-black"
-            onClick={() => edit()}
+
+          <MissedTradesTable
+            data={data}
+            books={books}
+            filterQuery={filterQuery}
+            expanded={expanded}
+            setExpanded={setExpanded}
+            edit={edit}
+            setDeleteTarget={setDeleteTarget}
+            setFullscreenId={setFullscreenId}
           >
-            <Plus />
-            Add missed trade
-          </Button>
-        }
-      />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {failure && (
+              <p role="alert" className="text-sm text-destructive">
+                {failure}
+              </p>
+            )}
+          </MissedTradesTable>
 
-      <div className="space-y-3 p-4">
-        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Number of missed trades</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <span className="text-xl font-semibold tnum">{totals.total}</span>
-              <span className="ml-2 text-xs text-muted-foreground">{selectedStrategyName}</span>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Back to entry %</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <span className="text-xl font-semibold tnum">{totals.backPercent}%</span>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Extended to 2R %</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <span className="text-xl font-semibold tnum">{totals.extendedPercent}%</span>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Rules followed %</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <span className="text-xl font-semibold tnum">
-                {totals.rulesFollowedPercent === null ? "–" : `${totals.rulesFollowedPercent}%`}
-              </span>
-            </CardContent>
-          </Card>
-        </div>
-
-        <MissedTradesTable
-          data={data}
-          books={books}
-          filterQuery={filterQuery}
-          expanded={expanded}
-          setExpanded={setExpanded}
-          showColumns={showColumns}
-          setShowColumns={setShowColumns}
-          columnTriggerRef={columnTriggerRef}
-          edit={edit}
-          setDeleteTarget={setDeleteTarget}
-          setFullscreenId={setFullscreenId}
-        >
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {failure && (
-            <p role="alert" className="text-sm text-destructive">
-              {failure}
-            </p>
-          )}
-        </MissedTradesTable>
-
-        {fullscreenTrade?.snapshotId && (
-          <div
-            className="fixed inset-0 z-[100] flex cursor-zoom-out items-center justify-center bg-black/90 p-4"
-            role="dialog"
-            aria-modal="true"
-            onClick={() => setFullscreenId(null)}
-          >
-            <button
-              type="button"
-              aria-label="Close fullscreen screenshot"
-              className="absolute right-4 top-4 z-10 rounded-md bg-background/90 p-2"
+          {fullscreenTrade?.snapshotId && (
+            <div
+              className="fixed inset-0 z-[100] flex cursor-zoom-out items-center justify-center bg-black/90 p-4"
+              role="dialog"
+              aria-modal="true"
               onClick={() => setFullscreenId(null)}
             >
-              <X className="h-5 w-5" />
-            </button>
-            <img
-              src={snapshotImageSrc("missed", fullscreenTrade.id, fullscreenTrade.snapshotId)}
-              alt="TradingView snapshot fullscreen"
-              className="max-h-full max-w-full object-contain"
-              onClick={(event) => {
-                event.stopPropagation();
-                setFullscreenId(null);
+              <button
+                type="button"
+                aria-label="Close fullscreen screenshot"
+                className="absolute right-4 top-4 z-10 rounded-md bg-background/90 p-2"
+                onClick={() => setFullscreenId(null)}
+              >
+                <X className="h-5 w-5" />
+              </button>
+              <img
+                src={snapshotImageSrc("missed", fullscreenTrade.id, fullscreenTrade.snapshotId)}
+                alt="TradingView snapshot fullscreen"
+                className="max-h-full max-w-full object-contain"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setFullscreenId(null);
+                }}
+              />
+            </div>
+          )}
+
+          <Dialog
+            open={deleteTarget !== null}
+            onOpenChange={(next) => !next && !deleteBusy && setDeleteTarget(null)}
+          >
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Delete missed trade?</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm text-muted-foreground">
+                Delete <strong>{deleteTarget?.symbol}</strong>? This permanently removes the missed
+                trade and its stored screenshot.
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="outline"
+                  disabled={deleteBusy}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={deleteBusy || !deleteTarget}
+                  onClick={async () => {
+                    if (!deleteTarget) return;
+                    setDeleteBusy(true);
+                    try {
+                      await postJson(
+                        "/api/workspace/missed",
+                        { id: deleteTarget.id, delete: true },
+                        "DELETE",
+                      );
+                      setDeleteTarget(null);
+                      setExpanded(null);
+                      refresh();
+                      refreshAnnotationSuggestions();
+                    } catch (e) {
+                      setFailure(String(e));
+                    } finally {
+                      setDeleteBusy(false);
+                    }
+                  }}
+                >
+                  {deleteBusy ? "Deleting…" : "Delete"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          {editorRequest && (
+            <MissedTradeEditor
+              trade={editorRequest.trade}
+              focusTarget={editorRequest.focus}
+              books={books}
+              tagSuggestions={tagSuggestions}
+              failure={failure}
+              setFailure={setFailure}
+              onClose={() => setEditorRequest(null)}
+              onSaved={(savedId, entry) => {
+                refreshAnnotationSuggestions();
+                if (savedId) {
+                  setExpanded(savedId);
+                  setPendingSavedEntry(null);
+                } else setPendingSavedEntry(entry);
+                refresh();
               }}
             />
-          </div>
-        )}
-
-        <Dialog
-          open={deleteTarget !== null}
-          onOpenChange={(next) => !next && !deleteBusy && setDeleteTarget(null)}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Delete missed trade?</DialogTitle>
-            </DialogHeader>
-            <p className="text-sm text-muted-foreground">
-              Delete <strong>{deleteTarget?.symbol}</strong>? This permanently removes the missed
-              trade and its stored screenshot.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" disabled={deleteBusy} onClick={() => setDeleteTarget(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={deleteBusy || !deleteTarget}
-                onClick={async () => {
-                  if (!deleteTarget) return;
-                  setDeleteBusy(true);
-                  try {
-                    await postJson(
-                      "/api/workspace/missed",
-                      { id: deleteTarget.id, delete: true },
-                      "DELETE",
-                    );
-                    setDeleteTarget(null);
-                    setExpanded(null);
-                    refresh();
-                    refreshAnnotationSuggestions();
-                  } catch (e) {
-                    setFailure(String(e));
-                  } finally {
-                    setDeleteBusy(false);
-                  }
-                }}
-              >
-                {deleteBusy ? "Deleting…" : "Delete"}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        {editorRequest && (
-          <MissedTradeEditor
-            trade={editorRequest.trade}
-            focusTarget={editorRequest.focus}
-            books={books}
-            tagSuggestions={tagSuggestions}
-            failure={failure}
-            setFailure={setFailure}
-            onClose={() => setEditorRequest(null)}
-            onSaved={(savedId, entry) => {
-              refreshAnnotationSuggestions();
-              if (savedId) {
-                setExpanded(savedId);
-                setPendingSavedEntry(null);
-              } else setPendingSavedEntry(entry);
-              refresh();
-            }}
-          />
-        )}
-      </div>
+          )}
+        </div>
+      </Popover.Root>
     </div>
   );
 }

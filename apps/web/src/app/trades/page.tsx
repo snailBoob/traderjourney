@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment } from "react";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   createSortedRowModel,
@@ -13,15 +13,7 @@ import {
   sortFns,
   type ColumnDef,
 } from "@tanstack/react-table";
-import {
-  ArrowUpDown,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Columns3,
-  FileImage,
-  GripVertical,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Columns3, FileImage } from "lucide-react";
 import { dayKeyOf, type TradeMetrics } from "@traderjourney/core";
 import { FilterBar, useFilters } from "@/components/filter-bar";
 import { AddTradeDialog } from "@/components/add-trade-dialog";
@@ -30,27 +22,17 @@ import { MonetaryValue } from "@/components/privacy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import Loading from "@/app/loading";
 import { postJson, useApi } from "@/lib/use-api";
 import { saveUiPreference, useUiPreferences } from "@/lib/ui-preferences-client";
-import {
-  DndContext,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { cn, fmtDuration, fmtFee, fmtMoney, fmtNumber, fmtPercent } from "@/lib/utils";
+import { ColumnMenu, ColumnHeading, ColumnDrag } from "@/components/table-columns";
+import * as Popover from "@radix-ui/react-popover";
+import { fmtDuration, fmtFee, fmtMoney, fmtNumber, fmtPercent } from "@/lib/utils";
 import { formatTimestamp } from "@/lib/timezone";
 import { ExpandedTrade } from "@/components/expanded-trade";
 import { AdaptiveEntryRow } from "@/components/adaptive-entry-row";
 import { AdaptiveEntryTable } from "@/components/adaptive-entry-table";
-import { ColumnPanel } from "@/components/column-panel";
 import { ExcursionCell } from "@/components/excursion-cell";
 import type { ExcursionView } from "@/lib/excursions";
 
@@ -91,49 +73,6 @@ const features = tableFeatures({
 });
 
 const EMPTY_TRADES: TradeRow[] = [];
-
-function SortableTradeColumn({
-  id,
-  label,
-  visible,
-  onVisible,
-}: {
-  id: string;
-  label: string;
-  visible: boolean;
-  onVisible: (value: boolean) => void;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    setActivatorNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id });
-  return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`flex items-center gap-1.5 rounded-md border px-1.5 py-1 ${isDragging ? "opacity-60" : ""}`}
-    >
-      <button
-        ref={setActivatorNodeRef}
-        type="button"
-        className="touch-none flex h-7 w-7 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing"
-        {...attributes}
-        {...listeners}
-        aria-label={`Drag ${label}`}
-        title={`Drag to reorder ${label}`}
-      >
-        <GripVertical className="size-4" />
-      </button>
-      <Checkbox checked={visible} onCheckedChange={(value) => onVisible(value === true)} />
-      <span className="text-sm">{label}</span>
-    </div>
-  );
-}
 
 export default function TradesPage() {
   return (
@@ -182,28 +121,10 @@ function Trades() {
   };
   const timeZone = data?.timeZone ?? "UTC";
   const [page, setPage] = useState(0);
-  const [showColumns, setShowColumns] = useState(false);
-  const columnTriggerRef = useRef<HTMLDivElement>(null);
-  const columnPanelRef = useRef<HTMLDivElement>(null);
   const { data: uiPreferences } = useUiPreferences();
   const [columnOrder, setColumnOrder] = useState<string[]>([]);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const pageSize = 50;
   useEffect(() => setPage(0), [query]);
-  useEffect(() => {
-    if (!showColumns) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (
-        target &&
-        (columnTriggerRef.current?.contains(target) || columnPanelRef.current?.contains(target))
-      )
-        return;
-      setShowColumns(false);
-    };
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
-  }, [showColumns]);
 
   const columns = useMemo<ColumnDef<typeof features, TradeRow>[]>(
     () => [
@@ -483,18 +404,6 @@ function Trades() {
     const snapshotColumn = columns.find((column) => column.id === "snapshotIndicator");
     return snapshotColumn ? [...ordered, snapshotColumn] : ordered;
   }, [columnOrder, defaultColumnOrder, columns]);
-  const handleColumnDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    setColumnOrder((current) => {
-      const oldIndex = current.indexOf(String(active.id));
-      const newIndex = current.indexOf(String(over.id));
-      if (oldIndex < 0 || newIndex < 0) return current;
-      const next = arrayMove(current, oldIndex, newIndex);
-      void saveUiPreference("tradesColumnOrder", next);
-      return next;
-    });
-  };
 
   const dateSortedTrades = useMemo(
     () =>
@@ -573,12 +482,25 @@ function Trades() {
         showSync
         showEditToday
         actions={
-          <div ref={columnTriggerRef}>
-            <Button variant="outline" size="sm" onClick={() => setShowColumns((value) => !value)}>
-              <Columns3 />
-              Columns
-            </Button>
-          </div>
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button variant="outline" size="sm">
+                <Columns3 />
+                Columns
+              </Button>
+            </Popover.Trigger>
+            <ColumnMenu
+              items={(columnOrder.length ? columnOrder : defaultColumnOrder).map((id) => {
+                const c = table.getAllLeafColumns().find((item) => item.id === id);
+                return {
+                  id,
+                  label: typeof c?.columnDef.header === "string" ? c.columnDef.header : id,
+                  visible: c?.getIsVisible() ?? true,
+                  toggle: () => c?.toggleVisibility(),
+                };
+              })}
+            />
+          </Popover.Root>
         }
         primaryAction={
           <AddTradeDialog
@@ -651,41 +573,6 @@ function Trades() {
           </div>
         )}
 
-        {showColumns && (
-          <ColumnPanel panelRef={columnPanelRef}>
-            <Card>
-              <CardContent className="space-y-3 py-3">
-                <DndContext
-                  sensors={sensors}
-                  collisionDetection={closestCenter}
-                  onDragEnd={handleColumnDragEnd}
-                >
-                  <SortableContext items={columnOrder} strategy={rectSortingStrategy}>
-                    <div className="flex flex-wrap gap-2">
-                      {columnOrder.map((id) => {
-                        const column = columns.find((item) => item.id === id);
-                        const label = typeof column?.header === "string" ? column.header : id;
-                        const tableColumn = table
-                          .getAllLeafColumns()
-                          .find((item) => item.id === id);
-                        return (
-                          <SortableTradeColumn
-                            key={id}
-                            id={id}
-                            label={label}
-                            visible={tableColumn?.getIsVisible() ?? true}
-                            onVisible={(value) => tableColumn?.toggleVisibility(value)}
-                          />
-                        );
-                      })}
-                    </div>
-                  </SortableContext>
-                </DndContext>
-              </CardContent>
-            </Card>
-          </ColumnPanel>
-        )}
-
         {error ? (
           <div role="alert" className="space-y-2 text-sm text-destructive">
             <p>{error}</p>
@@ -698,152 +585,163 @@ function Trades() {
         ) : (
           <Card>
             <div className="relative min-w-0 max-w-full overflow-x-auto">
-              <AdaptiveEntryTable
-                className="entry-table w-full text-sm"
-                columns={table
-                  .getVisibleLeafColumns()
-                  .filter((column) => column.id !== "snapshotIndicator")
-                  .map((column) => ({
-                    id: column.id,
-                    label:
-                      typeof column.columnDef.header === "string"
-                        ? column.columnDef.header
-                        : column.id,
-                    onSort: column.getCanSort()
-                      ? () => {
-                          setPage(0);
-                          column.toggleSorting();
-                        }
-                      : undefined,
-                  }))}
+              <ColumnDrag
+                order={columnOrder.length ? columnOrder : defaultColumnOrder}
+                onOrder={(next) => {
+                  setColumnOrder(next);
+                  void saveUiPreference("tradesColumnOrder", next);
+                }}
               >
-                <thead>
-                  {table.getHeaderGroups().map((headerGroup) => (
-                    <tr key={headerGroup.id} className="border-b">
-                      {headerGroup.headers.map((header) => (
-                        <th
-                          key={header.id}
-                          className="h-9 whitespace-nowrap px-2 text-left text-xs font-medium text-muted-foreground"
-                        >
-                          {header.isPlaceholder ? null : header.column.getCanSort() ? (
-                            <button
-                              className="inline-flex items-center gap-1 hover:text-foreground"
-                              onClick={(event) => {
-                                setPage(0);
-                                header.column.getToggleSortingHandler()?.(event);
-                              }}
-                            >
+                <AdaptiveEntryTable
+                  className="entry-table w-full text-sm"
+                  columns={table
+                    .getVisibleLeafColumns()
+                    .filter((column) => column.id !== "snapshotIndicator")
+                    .map((column) => ({
+                      id: column.id,
+                      label:
+                        typeof column.columnDef.header === "string"
+                          ? column.columnDef.header
+                          : column.id,
+                      onSort: column.getCanSort()
+                        ? () => {
+                            setPage(0);
+                            column.toggleSorting();
+                          }
+                        : undefined,
+                    }))}
+                >
+                  <thead>
+                    {table.getHeaderGroups().map((headerGroup) => (
+                      <tr key={headerGroup.id} className="border-b">
+                        {headerGroup.headers.map((header, index) => (
+                          <th
+                            key={header.id}
+                            className="h-9 whitespace-nowrap px-2 text-left text-xs font-medium text-muted-foreground"
+                          >
+                            {header.isPlaceholder ? null : header.column.id ===
+                              "snapshotIndicator" ? (
                               <table.FlexRender header={header} />
-                              <ArrowUpDown
-                                className={cn(
-                                  "h-3 w-3",
-                                  header.column.getIsSorted() && "text-foreground",
-                                )}
+                            ) : (
+                              <ColumnHeading
+                                id={header.column.id}
+                                index={index}
+                                label={String(header.column.columnDef.header)}
+                                sort={
+                                  header.column.getCanSort()
+                                    ? () => {
+                                        setPage(0);
+                                        header.column.toggleSorting();
+                                      }
+                                    : undefined
+                                }
+                                sorted={!!header.column.getIsSorted()}
                               />
-                            </button>
-                          ) : (
-                            <table.FlexRender header={header} />
-                          )}
-                        </th>
-                      ))}
-                    </tr>
-                  ))}
-                </thead>
-                <tbody>
-                  {rowsToRender.map((row, index) => {
-                    const tradeKey = row.original.key;
-                    const isExpanded = expanded === tradeKey;
-                    return (
-                      <Fragment key={row.id}>
-                        <AdaptiveEntryRow
-                          afterExpanded={expandedIndex >= 0 && index > expandedIndex}
-                          fields={row
-                            .getVisibleCells()
-                            .filter((cell) => cell.column.id !== "snapshotIndicator")
-                            .map((cell) => ({
-                              id: cell.column.id,
-                              label:
-                                typeof cell.column.columnDef.header === "string"
-                                  ? cell.column.columnDef.header
-                                  : cell.column.id,
-                              value:
-                                cell.column.id !== "closedAt" && cell.getValue() == null ? (
+                            )}
+                          </th>
+                        ))}
+                      </tr>
+                    ))}
+                  </thead>
+                  <tbody>
+                    {rowsToRender.map((row, index) => {
+                      const tradeKey = row.original.key;
+                      const isExpanded = expanded === tradeKey;
+                      return (
+                        <Fragment key={row.id}>
+                          <AdaptiveEntryRow
+                            afterExpanded={expandedIndex >= 0 && index > expandedIndex}
+                            fields={row
+                              .getVisibleCells()
+                              .filter((cell) => cell.column.id !== "snapshotIndicator")
+                              .map((cell) => ({
+                                id: cell.column.id,
+                                label:
+                                  typeof cell.column.columnDef.header === "string"
+                                    ? cell.column.columnDef.header
+                                    : cell.column.id,
+                                value:
+                                  cell.column.id !== "closedAt" && cell.getValue() == null ? (
+                                    "—"
+                                  ) : (
+                                    <table.FlexRender cell={cell} />
+                                  ),
+                                onSort: cell.column.getCanSort()
+                                  ? () => {
+                                      setPage(0);
+                                      cell.column.toggleSorting();
+                                    }
+                                  : undefined,
+                              }))}
+                            expanded={isExpanded}
+                            onToggle={() => toggleExpandedTrade(tradeKey)}
+                            indicator={
+                              row.original.hasSnapshot ? (
+                                <FileImage className="size-4" aria-label="Snapshot saved" />
+                              ) : null
+                            }
+                          />
+                          <tr
+                            className={`desktop-entry-row cursor-pointer border-b transition-colors last:border-0 hover:bg-muted/50 ${expandedIndex >= 0 && index > expandedIndex ? "entry-after-expanded" : ""}`}
+                            onClick={() => toggleExpandedTrade(tradeKey)}
+                            aria-expanded={isExpanded}
+                          >
+                            {row.getVisibleCells().map((cell) => (
+                              <td
+                                key={cell.id}
+                                className="whitespace-nowrap px-2 py-3 align-middle"
+                              >
+                                {cell.column.id !== "closedAt" && cell.getValue() == null ? (
                                   "—"
                                 ) : (
                                   <table.FlexRender cell={cell} />
-                                ),
-                              onSort: cell.column.getCanSort()
-                                ? () => {
-                                    setPage(0);
-                                    cell.column.toggleSorting();
-                                  }
-                                : undefined,
-                            }))}
-                          expanded={isExpanded}
-                          onToggle={() => toggleExpandedTrade(tradeKey)}
-                          indicator={
-                            row.original.hasSnapshot ? (
-                              <FileImage className="size-4" aria-label="Snapshot saved" />
-                            ) : null
-                          }
-                        />
-                        <tr
-                          className={`desktop-entry-row cursor-pointer border-b transition-colors last:border-0 hover:bg-muted/50 ${expandedIndex >= 0 && index > expandedIndex ? "entry-after-expanded" : ""}`}
-                          onClick={() => toggleExpandedTrade(tradeKey)}
-                          aria-expanded={isExpanded}
-                        >
-                          {row.getVisibleCells().map((cell) => (
-                            <td key={cell.id} className="whitespace-nowrap px-2 py-3 align-middle">
-                              {cell.column.id !== "closedAt" && cell.getValue() == null ? (
-                                "—"
+                                )}
+                              </td>
+                            ))}
+                            <td className="w-8 px-2 py-3 text-right text-muted-foreground">
+                              {isExpanded ? (
+                                <ChevronUp className="inline size-4" />
                               ) : (
-                                <table.FlexRender cell={cell} />
+                                <ChevronDown className="inline size-4" />
                               )}
                             </td>
-                          ))}
-                          <td className="w-8 px-2 py-3 text-right text-muted-foreground">
-                            {isExpanded ? (
-                              <ChevronUp className="inline size-4" />
-                            ) : (
-                              <ChevronDown className="inline size-4" />
-                            )}
-                          </td>
-                        </tr>
-                        {isExpanded && (
-                          <tr className="border-b bg-muted/10">
-                            <td
-                              colSpan={table.getVisibleLeafColumns().length + 1}
-                              className="entry-detail p-3"
-                            >
-                              <ExpandedTrade
-                                key={`${tradeKey}-${expandedRefreshToken}`}
-                                tradeKey={tradeKey}
-                                onEdit={(focusTarget) =>
-                                  requestEditTrade(tradeKey, focusTarget ?? null)
-                                }
-                              />
-                            </td>
                           </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                  {table.getRowModel().rows.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={table.getVisibleLeafColumns().length}
-                        className="py-16 text-center text-muted-foreground"
-                      >
-                        No trades match these filters.{" "}
-                        <Link href="/import" className="underline">
-                          Import some
-                        </Link>
-                        .
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </AdaptiveEntryTable>
+                          {isExpanded && (
+                            <tr className="border-b bg-muted/10">
+                              <td
+                                colSpan={table.getVisibleLeafColumns().length + 1}
+                                className="entry-detail p-3"
+                              >
+                                <ExpandedTrade
+                                  key={`${tradeKey}-${expandedRefreshToken}`}
+                                  tradeKey={tradeKey}
+                                  onEdit={(focusTarget) =>
+                                    requestEditTrade(tradeKey, focusTarget ?? null)
+                                  }
+                                />
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                    {table.getRowModel().rows.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={table.getVisibleLeafColumns().length}
+                          className="py-16 text-center text-muted-foreground"
+                        >
+                          No trades match these filters.{" "}
+                          <Link href="/import" className="underline">
+                            Import some
+                          </Link>
+                          .
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </AdaptiveEntryTable>
+              </ColumnDrag>
             </div>
             {sortedRows.length > pageSize && !expanded && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground">

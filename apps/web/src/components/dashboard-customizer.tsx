@@ -1,6 +1,7 @@
 "use client";
 
-import { forwardRef, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { forwardRef, useId, useRef, useState } from "react";
+import { CustomizeOptions, focusOption } from "./customize-options";
 import * as Popover from "@radix-ui/react-popover";
 import {
   Activity,
@@ -90,39 +91,9 @@ const CustomizerPanel = forwardRef<HTMLDivElement, DashboardCustomizerProps>(
     const [query, setQuery] = useState("");
     const searchRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const [listHeight, setListHeight] = useState<number>();
-    const [highlight, setHighlight] = useState<{ top: number; height: number } | null>(null);
     const matches = widgets.filter((widget) =>
       widget.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
     );
-
-    useLayoutEffect(() => {
-      const list = listRef.current;
-      if (!list) return;
-      const measure = () => setListHeight(Math.min(352, list.offsetHeight));
-      measure();
-      const observer = new ResizeObserver(measure);
-      observer.observe(list);
-      return () => observer.disconnect();
-    }, []);
-
-    useLayoutEffect(() => {
-      setHighlight(null);
-      if (scrollRef.current) scrollRef.current.scrollTop = 0;
-    }, [query]);
-
-    function spotlight(button: HTMLButtonElement) {
-      setHighlight({ top: button.offsetTop, height: button.offsetHeight });
-    }
-
-    function focusResult(index: number) {
-      const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>("[data-card-toggle]");
-      if (!buttons?.length) return;
-      const button = buttons[(index + buttons.length) % buttons.length];
-      button?.focus({ preventScroll: true });
-      button?.scrollIntoView({ block: "nearest" });
-    }
 
     return (
       <Popover.Content
@@ -148,7 +119,7 @@ const CustomizerPanel = forwardRef<HTMLDivElement, DashboardCustomizerProps>(
         <div className="dashboard-customize-heading">
           <h2 id={titleId}>{title}</h2>
           <span className="dashboard-customize-count">
-            {widgets.length - hidden.length} visible
+            {widgets.length - hidden.length} of {widgets.length} visible
           </span>
           <Popover.Close asChild>
             <button
@@ -172,7 +143,7 @@ const CustomizerPanel = forwardRef<HTMLDivElement, DashboardCustomizerProps>(
             onKeyDown={(event) => {
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
-                focusResult(event.key === "ArrowDown" ? 0 : -1);
+                focusOption(listRef.current, event.key === "ArrowDown" ? 0 : -1);
               }
             }}
           />
@@ -190,86 +161,31 @@ const CustomizerPanel = forwardRef<HTMLDivElement, DashboardCustomizerProps>(
             </button>
           )}
         </div>
-        <div
-          ref={scrollRef}
-          className="dashboard-customize-results"
-          style={{ height: listHeight }}
-          onPointerLeave={() => {
-            const focused = listRef.current?.querySelector<HTMLButtonElement>(
-              "[data-card-toggle]:focus",
-            );
-            if (focused) spotlight(focused);
-            else setHighlight(null);
-          }}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setHighlight(null);
-          }}
-          onKeyDown={(event) => {
-            const buttons = Array.from(
-              listRef.current?.querySelectorAll<HTMLButtonElement>("[data-card-toggle]") ?? [],
-            );
-            const index = buttons.indexOf(event.target as HTMLButtonElement);
-            if (index < 0) return;
-            const next = {
-              ArrowDown: index + 1,
-              ArrowUp: index - 1,
-              Home: 0,
-              End: buttons.length - 1,
-            }[event.key];
-            if (next !== undefined) {
-              event.preventDefault();
-              focusResult(next);
-            }
-          }}
+        <CustomizeOptions
+          listRef={listRef}
+          query={query}
+          options={matches.map((widget) => {
+            const visible = !hidden.includes(widget.id);
+            const Icon = cardIcons[widget.label] ?? Gauge;
+            return {
+              ...widget,
+              visible,
+              accessibleLabel: `Show ${widget.label}`,
+              icon: <Icon size={15} strokeWidth={1.7} />,
+              toggle: () => onVisibilityChange(widget.id, !visible),
+            };
+          })}
         >
-          <div ref={listRef} className="dashboard-customize-list">
-            <div
-              aria-hidden="true"
-              className="dashboard-customize-highlight"
-              style={{
-                opacity: highlight ? 1 : 0,
-                height: highlight?.height ?? 46,
-                transform: `translateY(${highlight?.top ?? 4}px)`,
-              }}
-            />
-            {matches.map((widget, index) => {
-              const visible = !hidden.includes(widget.id);
-              const Icon = cardIcons[widget.label] ?? Gauge;
-              return (
-                <button
-                  key={widget.id}
-                  type="button"
-                  role="switch"
-                  aria-checked={visible}
-                  aria-label={`Show ${widget.label}`}
-                  data-card-toggle
-                  className="dashboard-customize-option"
-                  style={{ "--option-index": Math.min(index, 7) } as CSSProperties}
-                  onPointerEnter={(event) => spotlight(event.currentTarget)}
-                  onFocus={(event) => spotlight(event.currentTarget)}
-                  onClick={() => onVisibilityChange(widget.id, !visible)}
-                >
-                  <span className="dashboard-customize-card-icon" aria-hidden="true">
-                    <Icon size={15} strokeWidth={1.7} />
-                  </span>
-                  <span className="dashboard-customize-label">{widget.label}</span>
-                  <span className="dashboard-customize-switch" aria-hidden="true">
-                    <span />
-                  </span>
-                </button>
-              );
-            })}
-            {matches.length === 0 && (
-              <div className="dashboard-customize-empty">
-                <SearchX size={22} aria-hidden="true" />
-                <p>No matching cards</p>
-                <button type="button" onClick={() => setQuery("")}>
-                  Clear search
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+          {matches.length === 0 && (
+            <div className="dashboard-customize-empty">
+              <SearchX size={22} aria-hidden="true" />
+              <p>No matching cards</p>
+              <button type="button" onClick={() => setQuery("")}>
+                Clear search
+              </button>
+            </div>
+          )}
+        </CustomizeOptions>
         <div className="dashboard-customize-footer">
           <button type="button" onClick={onRestore} aria-label="Restore default layout">
             <RotateCcw size={13} aria-hidden="true" />

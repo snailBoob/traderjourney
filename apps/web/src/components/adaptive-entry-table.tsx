@@ -12,6 +12,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { ColumnHeading } from "./table-columns";
 import { fittingEntryCount, widestEntryColumns } from "@/lib/fitting-entry-count";
 
 export interface EntryColumn {
@@ -87,20 +88,16 @@ export function AdaptiveEntryTable({
                 .join(" "),
             }}
           >
-            {columns.slice(0, count).map((column) => (
+            {columns.slice(0, count).map((column, index) => (
               <div key={column.id} className="adaptive-entry-column-label" data-column={column.id}>
-                {column.onSort ? (
-                  <button
-                    type="button"
-                    className="adaptive-entry-label"
-                    onClick={column.onSort}
-                    aria-label={`Sort by ${column.label}`}
-                  >
-                    {column.label}
-                  </button>
-                ) : (
-                  <span className="adaptive-entry-label">{column.label}</span>
-                )}
+                <ColumnHeading
+                  mobile
+                  id={column.id}
+                  label={column.label}
+                  index={index}
+                  sort={column.onSort}
+                  sorted={false}
+                />
               </div>
             ))}
           </div>

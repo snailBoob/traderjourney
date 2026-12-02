@@ -1,9 +1,7 @@
 "use client";
 
 import { JournalRow } from "./journal-row";
-import { ColumnPanel } from "@/components/column-panel";
 import { AdaptiveEntryTable } from "@/components/adaptive-entry-table";
-import { SortableColumnItem } from "./sortable-column-item";
 import type { JournalListPayload } from "./types";
 
 import { AddTradeDialog } from "@/components/add-trade-dialog";
@@ -15,17 +13,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { saveUiPreference, useUiPreferences } from "@/lib/ui-preferences-client";
 import { useApi } from "@/lib/use-api";
 import { fmtPercent } from "@/lib/utils";
-import {
-  DndContext,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import { SortableContext, arrayMove, rectSortingStrategy } from "@dnd-kit/sortable";
+import { ColumnMenu, ColumnHeading, ColumnDrag } from "@/components/table-columns";
+import * as Popover from "@radix-ui/react-popover";
 import { dayKeyOf } from "@traderjourney/core";
-import { ArrowUpDown, Columns3 } from "lucide-react";
+import { Columns3 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import {
   Suspense,
@@ -97,9 +88,6 @@ function Journal() {
     `/api/journal?${query}${query ? "&" : ""}page=${page}${focusDate ? `&focusDate=${encodeURIComponent(focusDate)}` : ""}${sort ? `&sortBy=${sort.id}&sortDir=${sort.dir}` : ""}`,
   );
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [showColumns, setShowColumns] = useState(false);
-  const journalColumnTriggerRef = useRef<HTMLDivElement>(null);
-  const journalColumnPanelRef = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(defaultColumns);
   const [modal, setModal] = useState<{
     date: string;
@@ -110,7 +98,6 @@ function Journal() {
   const [detailRefreshToken, setDetailRefreshToken] = useState(0);
   const [editTradeRequestedKey, setEditTradeRequestedKey] = useState<string | null>(null);
   const [savedTrade, setSavedTrade] = useState<{ key: string; revision: number } | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   useEffect(() => {
     setPage(requestedPage);
@@ -167,21 +154,6 @@ function Journal() {
     };
   }, [expanded]);
   useEffect(() => {
-    if (!showColumns) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (
-        target &&
-        (journalColumnTriggerRef.current?.contains(target) ||
-          journalColumnPanelRef.current?.contains(target))
-      )
-        return;
-      setShowColumns(false);
-    };
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
-  }, [showColumns]);
-  useEffect(() => {
     const saved = uiPreferences?.preferences.journalColumnOrder;
     if (Array.isArray(saved)) {
       const valid = saved.filter(
@@ -194,18 +166,6 @@ function Journal() {
     () => columnOrder.filter((id) => isMovableColumnId(id)),
     [columnOrder],
   );
-  const handleColumnDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    setColumnOrder((current) => {
-      const oldIndex = current.indexOf(String(active.id));
-      const newIndex = current.indexOf(String(over.id));
-      if (oldIndex < 0 || newIndex < 0) return current;
-      const next = arrayMove(current, oldIndex, newIndex);
-      void saveUiPreference("journalColumnOrder", next);
-      return next;
-    });
-  };
   const toggleSort = (id: keyof typeof sortLabels) => {
     setPage(1);
     setSort((current) =>
@@ -257,12 +217,28 @@ function Journal() {
         showSync
         showEditToday
         actions={
-          <div ref={journalColumnTriggerRef}>
-            <Button variant="outline" size="sm" onClick={() => setShowColumns((value) => !value)}>
-              <Columns3 />
-              Columns
-            </Button>
-          </div>
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button variant="outline" size="sm">
+                <Columns3 />
+                Columns
+              </Button>
+            </Popover.Trigger>
+            <ColumnMenu
+              items={orderedColumnIds.map((id) => ({
+                id,
+                label: COLUMN_DEFS.find(([k]) => k === id)?.[1] ?? id,
+                visible: columns.has(id),
+                toggle: () =>
+                  setColumns((current) => {
+                    const next = new Set(current);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  }),
+              }))}
+            />
+          </Popover.Root>
         }
       />
       <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
@@ -292,43 +268,6 @@ function Journal() {
         />
       </div>
       <div className="space-y-3 px-4 pb-4">
-        {showColumns && (
-          <ColumnPanel panelRef={journalColumnPanelRef}>
-            <Card>
-              <CardContent className="space-y-3 py-3">
-                <DndContext
-                  sensors={sensors}
-                  collisionDetection={closestCenter}
-                  onDragEnd={handleColumnDragEnd}
-                >
-                  <SortableContext items={orderedColumnIds} strategy={rectSortingStrategy}>
-                    <div className="flex flex-wrap gap-2">
-                      {orderedColumnIds.map((id) => {
-                        const label = COLUMN_DEFS.find(([columnId]) => columnId === id)?.[1] ?? id;
-                        return (
-                          <SortableColumnItem
-                            key={id}
-                            id={id}
-                            label={label}
-                            visible={columns.has(id)}
-                            onVisible={(value) =>
-                              setColumns((current) => {
-                                const next = new Set(current);
-                                if (value) next.add(id);
-                                else next.delete(id);
-                                return next;
-                              })
-                            }
-                          />
-                        );
-                      })}
-                    </div>
-                  </SortableContext>
-                </DndContext>
-              </CardContent>
-            </Card>
-          </ColumnPanel>
-        )}
         {error && (
           <p role="alert" className="mb-3 text-sm text-destructive">
             {error}
@@ -342,86 +281,95 @@ function Journal() {
           </p>
         ) : (
           <div className="overflow-x-auto rounded-lg border">
-            <AdaptiveEntryTable
-              className="entry-table w-full min-w-[1100px] table-fixed text-sm"
-              columns={orderedColumnIds
-                .filter((id) => columns.has(id))
-                .map((id) => ({
-                  id,
-                  label: COLUMN_DEFS.find(([key]) => key === id)?.[1] ?? id,
-                  onSort:
-                    id in sortLabels ? () => toggleSort(id as keyof typeof sortLabels) : undefined,
-                }))}
+            <ColumnDrag
+              order={columnOrder}
+              onOrder={(next) => {
+                setColumnOrder(next);
+                void saveUiPreference("journalColumnOrder", next);
+              }}
             >
-              <colgroup>
-                {orderedColumnIds.map((id) => (
-                  <col key={id} style={{ display: columns.has(id) ? undefined : "none" }} />
-                ))}
-                <col className="w-12" />
-                <col className="w-12" />
-              </colgroup>
-              <thead>
-                <tr className="border-b">
-                  {orderedColumnIds.map((id) => {
-                    const label = COLUMN_DEFS.find(([columnId]) => columnId === id)?.[1] ?? id;
-                    const sortable = id in sortLabels;
-                    const active = sort?.id === id;
-                    return columns.has(id) ? (
-                      <th
-                        key={id}
-                        className="h-9 whitespace-nowrap px-2 text-left text-xs font-medium text-muted-foreground"
-                      >
-                        {sortable ? (
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1 hover:text-foreground"
-                            onClick={() => toggleSort(id as keyof typeof sortLabels)}
-                          >
-                            {label}
-                            <ArrowUpDown className={`h-3 w-3 ${active ? "text-foreground" : ""}`} />
-                          </button>
-                        ) : (
-                          label
-                        )}
-                      </th>
-                    ) : null;
-                  })}
-                  <th className="w-12 h-9 whitespace-nowrap px-2 text-left text-xs font-medium text-muted-foreground" />
-                  <th className="w-12 h-9 px-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {data.days.map((day, index) => (
-                  <JournalRow
-                    key={day.date}
-                    day={day}
-                    expanded={expanded === day.date}
-                    anyExpanded={expanded !== null}
-                    afterExpanded={
-                      expanded !== null &&
-                      data.days.findIndex((item) => item.date === expanded) >= 0 &&
-                      index > data.days.findIndex((item) => item.date === expanded)
-                    }
-                    columns={columns}
-                    columnOrder={orderedColumnIds}
-                    columnLabels={Object.fromEntries(COLUMN_DEFS)}
-                    sortColumn={(id) =>
-                      id in sortLabels ? () => toggleSort(id as keyof typeof sortLabels) : undefined
-                    }
-                    onToggle={() =>
-                      setExpanded((current) => (current === day.date ? null : day.date))
-                    }
-                    onEdit={() => setModal({ date: day.date, mode: "edit", focusNote: true })}
-                    onRefresh={refresh}
-                    onDelete={() => setExpanded(null)}
-                    strategyNames={data.strategies}
-                    detailRefreshToken={detailRefreshToken}
-                    onEditTrade={setEditTradeRequestedKey}
-                    savedTrade={savedTrade}
-                  />
-                ))}
-              </tbody>
-            </AdaptiveEntryTable>
+              <AdaptiveEntryTable
+                className="entry-table w-full min-w-[1100px] table-fixed text-sm"
+                columns={orderedColumnIds
+                  .filter((id) => columns.has(id))
+                  .map((id) => ({
+                    id,
+                    label: COLUMN_DEFS.find(([key]) => key === id)?.[1] ?? id,
+                    onSort:
+                      id in sortLabels
+                        ? () => toggleSort(id as keyof typeof sortLabels)
+                        : undefined,
+                  }))}
+              >
+                <colgroup>
+                  {orderedColumnIds.map((id) => (
+                    <col key={id} style={{ display: columns.has(id) ? undefined : "none" }} />
+                  ))}
+                  <col className="w-12" />
+                  <col className="w-12" />
+                </colgroup>
+                <thead>
+                  <tr className="border-b">
+                    {orderedColumnIds.map((id, index) => {
+                      const label = COLUMN_DEFS.find(([columnId]) => columnId === id)?.[1] ?? id;
+                      const sortable = id in sortLabels;
+                      const active = sort?.id === id;
+                      return columns.has(id) ? (
+                        <th
+                          key={id}
+                          className="h-9 whitespace-nowrap px-2 text-left text-xs font-medium text-muted-foreground"
+                        >
+                          <ColumnHeading
+                            id={id}
+                            index={index}
+                            label={label}
+                            sorted={active}
+                            sort={
+                              sortable ? () => toggleSort(id as keyof typeof sortLabels) : undefined
+                            }
+                          />
+                        </th>
+                      ) : null;
+                    })}
+                    <th className="w-12 h-9 whitespace-nowrap px-2 text-left text-xs font-medium text-muted-foreground" />
+                    <th className="w-12 h-9 px-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.days.map((day, index) => (
+                    <JournalRow
+                      key={day.date}
+                      day={day}
+                      expanded={expanded === day.date}
+                      anyExpanded={expanded !== null}
+                      afterExpanded={
+                        expanded !== null &&
+                        data.days.findIndex((item) => item.date === expanded) >= 0 &&
+                        index > data.days.findIndex((item) => item.date === expanded)
+                      }
+                      columns={columns}
+                      columnOrder={orderedColumnIds}
+                      columnLabels={Object.fromEntries(COLUMN_DEFS)}
+                      sortColumn={(id) =>
+                        id in sortLabels
+                          ? () => toggleSort(id as keyof typeof sortLabels)
+                          : undefined
+                      }
+                      onToggle={() =>
+                        setExpanded((current) => (current === day.date ? null : day.date))
+                      }
+                      onEdit={() => setModal({ date: day.date, mode: "edit", focusNote: true })}
+                      onRefresh={refresh}
+                      onDelete={() => setExpanded(null)}
+                      strategyNames={data.strategies}
+                      detailRefreshToken={detailRefreshToken}
+                      onEditTrade={setEditTradeRequestedKey}
+                      savedTrade={savedTrade}
+                    />
+                  ))}
+                </tbody>
+              </AdaptiveEntryTable>
+            </ColumnDrag>
           </div>
         )}
         {pageData && pageData.total > PAGE_SIZE && !expanded && (
