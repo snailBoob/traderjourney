@@ -1,5 +1,11 @@
 import { handler, ok, requireValue } from "@/server/api";
-import { createBackup, MAX_BACKUP_UPLOAD, restoreBackup } from "@/server/backup";
+import {
+  createBackup,
+  MAX_BACKUP_UPLOAD,
+  restoreBackup,
+  removeUnreadableLegacyKey,
+  UnreadableLegacyKey,
+} from "@/server/backup";
 
 export const runtime = "nodejs";
 
@@ -19,8 +25,19 @@ export const POST = handler(
     );
     const password = decodeURIComponent(request.headers.get("x-backup-password") ?? "");
     const action = url.searchParams.get("action");
+    if (action === "remove-unreadable-key") {
+      removeUnreadableLegacyKey(url.searchParams.get("provider"));
+      return ok({ removed: true });
+    }
     if (action === "create") {
-      const bytes = await createBackup(password);
+      let bytes;
+      try {
+        bytes = await createBackup(password);
+      } catch (error) {
+        if (error instanceof UnreadableLegacyKey)
+          return ok({ error: error.message, legacyProvider: error.provider }, { status: 409 });
+        throw error;
+      }
       return new Response(new Uint8Array(bytes), {
         headers: {
           "Content-Type": "application/zip",

@@ -156,7 +156,7 @@ export const GET = handler(async (request: Request, { params }: Params) => {
   return ok({
     date,
     excursionsPending: excursions.pending,
-    exists: Boolean(note),
+    exists: Boolean(note) || attachmentsRows.length > 0,
     startTime: note?.startTime ?? "",
     endTime: note?.endTime ?? "",
     sessionDurationMinutes: (() => {
@@ -199,6 +199,7 @@ export const PUT = handler(async (request: Request, { params }: Params) => {
   if (!validDate(date)) return bad("date must be YYYY-MM-DD");
   const body = (await request.json()) as {
     note?: unknown;
+    expectedNote?: unknown;
     dailyBiasPlaybooks?: unknown;
     startTime?: unknown;
     endTime?: unknown;
@@ -212,6 +213,18 @@ export const PUT = handler(async (request: Request, { params }: Params) => {
       .map((book) => book.id),
   );
   if (body.note !== undefined) requireValue(typeof body.note === "string", "Invalid note.");
+  if (body.expectedNote !== undefined) {
+    requireValue(
+      typeof body.expectedNote === "string" && typeof body.note === "string",
+      "Invalid note update.",
+    );
+    const current = existing?.note ?? "";
+    if (body.expectedNote !== current && body.note !== current)
+      return bad(
+        "This note changed since you opened it. Copy your draft, reopen the day and merge your changes.",
+        409,
+      );
+  }
   if (body.dailyBiasPlaybooks !== undefined) {
     requireValue(
       Array.isArray(body.dailyBiasPlaybooks) &&
@@ -289,16 +302,18 @@ export const DELETE = handler(async (request: Request, { params }: Params) => {
     (trade) => trade.closedAt && dayKeyOf(trade.closedAt, timeZone) === date,
   );
   const existing = db.select().from(journalDays).where(eq(journalDays.date, date)).get();
-  requireValue(existing, "Journal day not found.");
+  const dayFiles = and(eq(attachments.ownerType, "day"), eq(attachments.ownerId, date));
+  requireValue(
+    existing || db.select({ id: attachments.id }).from(attachments).where(dayFiles).get(),
+    "Journal day not found.",
+  );
   if (body.mode === "delete")
     requireValue(
       !hasAutomaticData,
       "This Journal day has automatic trade data. Use Reset instead.",
     );
   db.transaction(() => {
-    db.delete(attachments)
-      .where(and(eq(attachments.ownerType, "day"), eq(attachments.ownerId, date)))
-      .run();
+    db.delete(attachments).where(dayFiles).run();
     db.delete(progressChecks).where(eq(progressChecks.date, date)).run();
     if (body.mode === "delete") db.delete(journalDays).where(eq(journalDays.date, date)).run();
     else

@@ -196,6 +196,44 @@ it("applies entries before sorting and keeps null statistics last", async () => 
   expect((await read("?symbol=missing")).summary).toMatchObject({ netPnl: 0, trades: 0 });
 });
 
+it("includes file-only dates in either chronological order", async () => {
+  db.update(attachments).set({ ownerId: "2026-04-02" }).run();
+  for (const direction of ["asc", "desc"]) {
+    const { days } = await read(`?from=2026-04-01&sortBy=date&sortDir=${direction}`);
+    expect(days.map((day: { date: string }) => day.date)).toEqual(
+      direction === "asc" ? ["2026-04-01", "2026-04-02"] : ["2026-04-02", "2026-04-01"],
+    );
+    expect(days.find((day: { date: string }) => day.date === "2026-04-02")).toMatchObject({
+      hasScreenshots: true,
+      hasNote: false,
+      stats: null,
+    });
+  }
+});
+
+it("preserves concurrent note edits on session changes and rejects stale note drafts", async () => {
+  const { PUT } = await import("../src/app/api/journal/[date]/route");
+  const date = "2026-03-30";
+  const write = (body: object) =>
+    PUT(
+      new Request(`http://localhost/api/journal/${date}`, {
+        method: "PUT",
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ date }) },
+    );
+  const current = "Review\n\nNew paragraph";
+  expect((await write({ expectedNote: "Review", note: current })).status).toBe(200);
+  expect((await write({ endTime: "12:00" })).status).toBe(200);
+  expect((await write({ expectedNote: "Review", note: "My draft", endTime: "13:00" })).status).toBe(
+    409,
+  );
+  expect(db.select().from(journalDays).where(eq(journalDays.date, date)).get()).toMatchObject({
+    note: current,
+    endTime: "12:00",
+  });
+});
+
 it("keeps focusDate on the right page and the existing date list independent of filters", async () => {
   const dates = Array.from({ length: 55 }, (_, i) =>
     new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
@@ -216,6 +254,7 @@ it("returns only persisted journal dates in the lightweight view, including empt
 });
 
 it("returns empty dates without changing the normal empty journal response", async () => {
+  db.delete(attachments).run();
   db.delete(journalDays).run();
   db.delete(trades).run();
   expect(await read("?view=dates")).toEqual({ existingDates: [] });

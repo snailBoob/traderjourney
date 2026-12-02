@@ -281,6 +281,7 @@ export function JournalQuickEditModal({
   const [note, setNote] = useState("");
   const [bias, setBias] = useState<string[]>([]);
   const [checks, setChecks] = useState<Record<string, boolean>>({});
+  const savedChecks = useRef<Record<string, boolean>>({});
   const [openRoutineStage, setOpenRoutineStage] = useState<string | null>(null);
   const [pending, setPending] = useState<File[]>([]);
   const uploadIds = useRef(new WeakMap<File, string>());
@@ -305,16 +306,21 @@ export function JournalQuickEditModal({
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [initialEndTime, setInitialEndTime] = useState("");
+  const baseline = useRef<DayPayload | null>(null);
   const [brokerModal, setBrokerModal] = useState<"open" | "sync-error" | null>(null);
   const [syncFailures, setSyncFailures] = useState<BrokerSyncFailure[]>([]);
   useEffect(() => {
     if (data) {
+      baseline.current = data;
       setNote(data.note);
       setBias(data.dailyBiasPlaybooks);
       setStartTime(data.startTime);
       setEndTime(data.endTime);
       setInitialEndTime(data.endTime);
-      setChecks(Object.fromEntries(data.routine.routines.map((r) => [r.id, Boolean(r.done)])));
+      savedChecks.current = Object.fromEntries(
+        data.routine.routines.map((r) => [r.id, Boolean(r.done)]),
+      );
+      setChecks({ ...savedChecks.current });
       setPending([]);
       uploadIds.current = new WeakMap();
       setRemoved(new Set());
@@ -322,7 +328,7 @@ export function JournalQuickEditModal({
       setBrokerModal(null);
       setSyncFailures([]);
     }
-  }, [data?.date, data?.exists]);
+  }, [data?.date]);
   useEffect(() => {
     if ((!focusNote && !focusSession) || !data) return;
     const frame = requestAnimationFrame(() => {
@@ -341,18 +347,31 @@ export function JournalQuickEditModal({
         .filter((id): id is string => Boolean(id)),
     );
   const persist = async () => {
+    const original = baseline.current;
+    if (!original || original.date !== selectedDate) return;
     setBusy(true);
     setFailure("");
     let stage = "journal details";
     try {
       await postJson(
         `/api/journal/${selectedDate}`,
-        { note, dailyBiasPlaybooks: bias, startTime, endTime },
+        {
+          ...(note !== original.note && { note, expectedNote: original.note }),
+          ...(JSON.stringify(bias) !== JSON.stringify(original.dailyBiasPlaybooks) && {
+            dailyBiasPlaybooks: bias,
+          }),
+          ...(startTime !== original.startTime && { startTime }),
+          ...(endTime !== original.endTime && { endTime }),
+        },
         "PUT",
       );
+      baseline.current = { ...original, note, dailyBiasPlaybooks: bias, startTime, endTime };
       stage = "routine checks";
       for (const [ruleId, done] of Object.entries(checks))
-        await postJson("/api/workspace/progress", { ruleId, date: selectedDate, done });
+        if (done !== savedChecks.current[ruleId]) {
+          await postJson("/api/workspace/progress", { ruleId, date: selectedDate, done });
+          savedChecks.current[ruleId] = done;
+        }
       stage = "attachment removals";
       for (const id of removed) await postJson(`/api/attachments/${id}`, undefined, "DELETE");
       for (const file of pending) {

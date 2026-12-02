@@ -57,7 +57,7 @@ export function ExpandedDay({
           <div className="mt-3">
             {data.intraday.length > 0 ? (
               <EquityArea
-                data={data.intraday.map((p) => ({ t: p.t.slice(11, 16), cumNetPnl: p.cumNetPnl }))}
+                data={data.intraday.map((p) => ({ t: p.displayTime, cumNetPnl: p.cumNetPnl }))}
                 height={180}
               />
             ) : (

@@ -211,7 +211,7 @@ describe("calendar and buckets group trading days the way a trader reads them", 
     const times = new Map(executions.map((e) => [e.id, e.executedAt]));
     const curve = intradayCurve(trades, times, "2026-01-05");
 
-    expect(curve[0]).toEqual({ t: "2026-01-05T00:00:00", cumNetPnl: 0 });
+    expect(curve[0]).toEqual({ t: "2026-01-05T00:00:00", displayTime: "00:00", cumNetPnl: 0 });
     expect(curve).toHaveLength(2);
     expect(curve[1]!.t).toBe("2026-01-05T15:10:05Z");
     expect(curve[1]!.cumNetPnl).toBeCloseTo(8, 6);
@@ -225,7 +225,9 @@ describe("calendar and buckets group trading days the way a trader reads them", 
     const trades = buildRoundTrips(executions);
     const times = new Map(executions.map((e) => [e.id, e.executedAt]));
     const curve = intradayCurve(trades, times, "2026-01-05", "UTC", "09:00");
-    expect(curve[0]).toEqual({ t: "2026-01-05T09:00:00", cumNetPnl: 0 });
+    expect(curve[0]).toEqual({ t: "2026-01-05T09:00:00", displayTime: "09:00", cumNetPnl: 0 });
+    const local = intradayCurve(trades, times, "2026-01-06", "Asia/Tokyo", "00:01");
+    expect(local.map((p) => p.displayTime)).toEqual(["00:01", "00:10"]);
   });
 
   it("the intraday curve ends at exactly the day's net P&L", () => {

@@ -1,5 +1,6 @@
 import type { RoundTrip } from "./types";
 import { dayKeyOf } from "./time";
+import { clockTime } from "./analysis";
 
 export interface EquityPoint {
   /** ISO timestamp (trade close) or day key, depending on the curve. */
@@ -129,6 +130,7 @@ export const drawdown = (curve: EquityPoint[], initialBalance = 0): DrawdownStat
 };
 
 export interface IntradayPoint {
+  displayTime: string;
   t: string;
   cumNetPnl: number;
 }
@@ -160,21 +162,25 @@ export const intradayCurve = (
   // The chart displays timestamps as HH:mm, so events must be grouped at that
   // same resolution. Otherwise multiple executions can occupy the same X value
   // and Recharts' axis tooltip may repeatedly expose the first event's value.
-  const grouped = new Map<string, { t: string; pnl: number }>();
+  const grouped = new Map<number, { t: string; pnl: number }>();
   for (const event of events) {
-    const displayTime = event.t.slice(11, 16);
-    const existing = grouped.get(displayTime);
+    // Keep the two occurrences of a repeated local minute separate at DST fallback.
+    const minute = Math.floor(Date.parse(event.t) / 60000);
+    const existing = grouped.get(minute);
     if (existing) existing.pnl += event.pnl;
-    else grouped.set(displayTime, { t: event.t, pnl: event.pnl });
+    else grouped.set(minute, { ...event });
   }
 
   // Start the intraday realized-P&L curve at zero before the first event.
   const normalizedStartTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) ? startTime : "00:00";
-  const points: IntradayPoint[] = [{ t: `${date}T${normalizedStartTime}:00`, cumNetPnl: 0 }];
+  const points: IntradayPoint[] = [
+    { t: `${date}T${normalizedStartTime}:00`, displayTime: normalizedStartTime, cumNetPnl: 0 },
+  ];
   let cum = 0;
   for (const event of grouped.values()) {
+    const displayTime = clockTime(event.t, timeZone);
     cum += event.pnl;
-    points.push({ t: event.t, cumNetPnl: cum });
+    points.push({ t: event.t, displayTime, cumNetPnl: cum });
   }
   return points;
 };

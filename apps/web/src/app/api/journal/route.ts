@@ -113,7 +113,15 @@ export const GET = handler(async (request: Request) => {
     .from(progressChecks)
     .all()
     .map((row) => ({ ruleId: row.ruleId, date: row.date, done: row.done }));
-  const allDates = [...new Set([...tradeDays.keys(), ...noteDays.keys()])]
+  const attachmentDays = new Set(
+    db
+      .selectDistinct({ ownerId: attachments.ownerId })
+      .from(attachments)
+      .where(eq(attachments.ownerType, "day"))
+      .all()
+      .map((row) => row.ownerId),
+  );
+  const allDates = [...new Set([...tradeDays.keys(), ...noteDays.keys(), ...attachmentDays])]
     .filter((date) => (!from || date >= from) && (!to || date <= to))
     .sort((a, b) => b.localeCompare(a));
 
@@ -162,7 +170,7 @@ export const GET = handler(async (request: Request) => {
       else if (sortBy === "routine") compared = compareNullable(a.routineScore, b.routineScore);
       else if (sortBy === "sessionDuration")
         compared = compareNullable(a.sessionDurationMinutes, b.sessionDurationMinutes);
-      else compared = { value: b.date.localeCompare(a.date), nullable: false };
+      else compared = { value: a.date.localeCompare(b.date), nullable: false };
       result = compared.nullable
         ? compared.value
         : sortDir === "asc"
@@ -178,14 +186,6 @@ export const GET = handler(async (request: Request) => {
   const requestedPageForFocus = focusIndex >= 0 ? Math.floor(focusIndex / pageSize) + 1 : page;
   const currentPage = Math.min(requestedPageForFocus, totalPages);
   const visibleDates = dateRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const attachmentDays = new Set(
-    db
-      .select({ ownerId: attachments.ownerId })
-      .from(attachments)
-      .where(eq(attachments.ownerType, "day"))
-      .all()
-      .map((row) => row.ownerId),
-  );
 
   const days = visibleDates.map(({ date, sessionDurationMinutes }) => {
     const dayTrades = tradesByDay.get(date) ?? [];

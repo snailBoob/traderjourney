@@ -55,6 +55,32 @@ function savedAiKeys(database: Database.Database) {
     .all(...keys) as { key: string; value: string }[];
 }
 
+export class UnreadableLegacyKey extends RequestError {
+  constructor(readonly provider: AiProvider) {
+    super(
+      `The saved API key for ${AI_PROVIDER_NAMES[provider]} cannot be read. Remove this unused legacy key here, then retry the backup.`,
+    );
+  }
+}
+
+export function removeUnreadableLegacyKey(provider: string | null) {
+  requireValue(
+    AI_PROVIDERS.some((p) => p === provider),
+    "Invalid legacy provider.",
+  );
+  const database = db.$client;
+  const row = savedAiKeys(database).find(({ key }) => key === `${provider}KeyEnc`);
+  requireValue(row, "Legacy key no longer exists.");
+  const key = keyMaterial();
+  try {
+    decryptJson(row.value, key);
+  } catch {
+    database.prepare("DELETE FROM settings WHERE key = ? AND value = ?").run(row.key, row.value);
+    return;
+  }
+  throw new RequestError("The saved key is readable and was not removed.");
+}
+
 function validateDatabase(
   database: Database.Database,
   expectedSchema: string,
@@ -95,11 +121,14 @@ function validateDatabase(
   }
   for (const row of savedAiKeys(database)) {
     const provider = row.key.slice(0, -"KeyEnc".length) as AiProvider;
-    verifyCredential(
-      row.value,
-      `the saved API key for ${AI_PROVIDER_NAMES[provider]}`,
-      "Re-enter it in Settings → AI",
-    );
+    try {
+      decryptJson(row.value, key);
+    } catch {
+      if (source === "journal") throw new UnreadableLegacyKey(provider);
+      throw new RequestError(
+        `The saved API key for ${AI_PROVIDER_NAMES[provider]} cannot be read. Create a new backup on the source installation and use the offered legacy key removal there. Your current data was not replaced.`,
+      );
+    }
   }
   for (const table of ["attachments", "snapshots"]) {
     const row = database

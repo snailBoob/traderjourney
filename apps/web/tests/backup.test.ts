@@ -122,9 +122,25 @@ describe("portable encrypted backup", () => {
       database.db.$client
         .prepare("UPDATE settings SET value=? WHERE key='openaiKeyEnc'")
         .run(stored);
-      await expect(createBackup(password)).rejects.toThrow(
-        "saved API key for OpenAI cannot be read. Re-enter it in Settings → AI",
-      );
+      const request = (action: string) =>
+        POST(
+          new Request(`http://localhost/api/backup?action=${action}`, {
+            method: "POST",
+            headers: { "x-journal-backup": "1" },
+          }),
+        );
+      const blocked = await request("create");
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({
+        legacyProvider: "openai",
+        error: expect.stringContaining("OpenAI cannot be read"),
+      });
+      expect((await request("remove-unreadable-key&provider=openai")).status).toBe(200);
+      expect((await request("create")).status).toBe(200);
+      database.db.$client
+        .prepare("INSERT INTO settings (key,value) VALUES (?,?)")
+        .run("openaiKeyEnc", encryptJson("valid"));
+      expect((await request("remove-unreadable-key&provider=openai")).status).toBe(400);
     },
   );
 

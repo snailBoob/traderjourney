@@ -152,11 +152,13 @@ export function McpSettings() {
         </p>
         <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
           <li>
-            <strong>Read:</strong> read trades, trade notes and daily journal notes.
+            <strong>Read:</strong> read trades, trade snapshots, trade notes, daily journal notes
+            and text templates.
           </li>
           <li>
-            <strong>Read/Write:</strong> also save new reviews to Notes → {REVIEW_FOLDER}. Cannot
-            change trades or edit or delete existing notes.
+            <strong>Read/Write:</strong> also add or remove trade tags, append to trade and daily
+            notes, upload daily journal files, create templates and save new reviews to Notes →{" "}
+            {REVIEW_FOLDER}.
           </li>
         </ul>
         <details>

@@ -21,6 +21,7 @@ export function BackupRestore() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [legacyProvider, setLegacyProvider] = useState<string | null>(null);
   const [fileError, setFileError] = useState("");
   const [restored, setRestored] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -32,6 +33,7 @@ export function BackupRestore() {
     setConfirmation("");
     setError("");
     setAction(next);
+    setLegacyProvider(null);
   }
 
   function close() {
@@ -45,6 +47,7 @@ export function BackupRestore() {
   async function run() {
     if (!action || busy) return;
     setBusy(true);
+    setLegacyProvider(null);
     setError("");
     try {
       const response = await fetch(`/api/backup?action=${action}`, {
@@ -58,6 +61,8 @@ export function BackupRestore() {
       });
       if (!response.ok) {
         const result = await response.json();
+        if (action === "create" && typeof result.legacyProvider === "string")
+          setLegacyProvider(result.legacyProvider);
         throw new Error(result.error ?? "Backup operation failed.");
       }
       if (action === "create") {
@@ -83,6 +88,27 @@ export function BackupRestore() {
           ? cause.message
           : "The result could not be confirmed. Reload to check the current data.",
       );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeKey() {
+    if (!legacyProvider || busy) return;
+    setBusy(true);
+    try {
+      const response = await fetch(
+        `/api/backup?action=remove-unreadable-key&provider=${encodeURIComponent(legacyProvider)}`,
+        {
+          method: "POST",
+          headers: { "x-journal-backup": "1" },
+        },
+      );
+      if (!response.ok) throw new Error((await response.json()).error);
+      setLegacyProvider(null);
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove legacy key.");
     } finally {
       setBusy(false);
     }
@@ -232,6 +258,16 @@ export function BackupRestore() {
                 <p role="status" className="text-sm text-muted-foreground">
                   Keep this window open until the operation finishes.
                 </p>
+              )}
+              {legacyProvider && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={busy}
+                  onClick={() => void removeKey()}
+                >
+                  Permanently remove unreadable {legacyProvider} key
+                </Button>
               )}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button type="button" variant="outline" disabled={busy} onClick={close}>
