@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 
 const originalDir = process.env.JOURNAL_DATA_DIR;
 const scratch = mkdtempSync(join(tmpdir(), "journal-query-"));
@@ -151,6 +152,17 @@ it("preserves local closing days across DST, note-only days and period totals", 
     routineCompletion: 1 / 3,
     consecutiveWinningDays: 2,
   });
+});
+
+it("totals realised R across the whole local day and distinguishes missing risk from zero", async () => {
+  const total = async () => (await read("?symbol=b")).days[0].totalRealizedR;
+  db.update(trades).set({ stopLoss: 80 }).where(eq(trades.key, "b")).run();
+  expect(await total()).toBeNull();
+  db.update(trades).set({ stopLoss: 90 }).where(eq(trades.key, "c")).run();
+  expect(await total()).toBe(4);
+  db.update(trades).set({ stopLoss: 70 }).where(eq(trades.key, "c")).run();
+  expect(await total()).toBe(0);
+  expect((await read("?from=2026-04-01")).days[0].totalRealizedR).toBeNull();
 });
 
 it("filters matching days without accidentally narrowing their trades or bias totals", async () => {

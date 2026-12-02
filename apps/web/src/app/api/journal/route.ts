@@ -1,5 +1,5 @@
 import { desc, eq } from "drizzle-orm";
-import { computeMetrics, dailyStats, dayKeyOf, type DayStats } from "@traderjourney/core";
+import { computeMetrics, dailyStats, dayKeyOf, tradeR, type DayStats } from "@traderjourney/core";
 import { db, attachments, journalDays, playbooks, progressChecks, progressRules } from "@/db";
 import { handler, ok } from "@/server/api";
 import { getTimeZone } from "@/server/settings";
@@ -204,6 +204,12 @@ export const GET = handler(async (request: Request) => {
       : null;
     return {
       date,
+      totalRealizedR: dayTrades.length
+        ? dayTrades.reduce<number | null>((sum, trade) => {
+            const r = tradeR(trade);
+            return sum === null || r === null ? null : sum + r;
+          }, 0)
+        : null,
       stats: tradeDays.get(date) ?? null,
       sessionDurationMinutes,
       hasNote: (row?.note ?? "") !== "",

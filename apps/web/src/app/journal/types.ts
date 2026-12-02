@@ -9,6 +9,7 @@ export interface RoutineRow {
 }
 export interface JournalDay {
   date: string;
+  totalRealizedR: number | null;
   stats: DayStats | null;
   hasNote: boolean;
   dailyBias: string[];

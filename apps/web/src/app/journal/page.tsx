@@ -53,6 +53,7 @@ const PAGE_SIZE = 50;
 const COLUMN_DEFS = [
   ["date", "Date"],
   ["pnl", "Net P&L"],
+  ["totalRealizedR", "Total realised R"],
   ["trades", "Trades"],
   ["winrate", "Win rate"],
   ["wl", "Win / loss"],
