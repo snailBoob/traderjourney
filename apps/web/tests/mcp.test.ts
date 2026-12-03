@@ -139,10 +139,12 @@ it("initializes and exposes only read-only tools for the legacy token", async ()
   const list = await request("tools/list");
   const { tools } = (await list.json()).result;
   expect(tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
+    "get_journal_attachment",
     "get_journal_day",
     "get_mcp_guide",
     "get_trade",
     "get_trade_snapshot",
+    "list_journal_attachments",
     "list_note_templates",
     "list_trades",
   ]);
@@ -475,13 +477,73 @@ it("filters by journal-local day, account and symbol, with stable paging", async
   expect(second).toMatchObject({ nextOffset: null, trades: [{ key: "trade-b" }] });
 });
 
-it("reads trade and day notes without exposing attachment or credential fields", async () => {
+it("reads trade and day notes with file metadata but without internal fields", async () => {
   const detail = (await call("get_trade", { key: "trade-a" })).structuredContent;
   expect(detail.trade).toMatchObject({ notes: "Waited for the retest", tags: ["breakout"] });
   expect(Object.keys(detail.trade)).not.toContain("executionIdsJson");
   const day = (await call("get_journal_day", { date: "2026-05-02" })).structuredContent;
   expect(day).toMatchObject({ date: "2026-05-02", note: "Review the first entry" });
-  expect(day).not.toHaveProperty("attachments");
+  expect(Array.isArray(day.attachments)).toBe(true);
+});
+
+it("reads scoped daily images and weekly PDFs over read-only MCP, including file-only days", async () => {
+  const date = "2026-09-10",
+    weekStart = "2026-09-07";
+  const { saveWeeklyReview } = await import("../src/server/weekly-review");
+  const review = saveWeeklyReview(weekStart, "Review");
+  if (!("id" in review)) throw new Error("Missing test review");
+  const files = [
+    {
+      id: "daily-chart",
+      ownerType: "day" as const,
+      ownerId: date,
+      name: "chart.png",
+      mime: "image/png",
+      data: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTXsAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    },
+    {
+      id: "weekly-report",
+      ownerType: "note" as const,
+      ownerId: review.id,
+      name: "review.pdf",
+      mime: "application/pdf",
+      data: Buffer.from("%PDF-1.4\n%%EOF"),
+    },
+  ];
+  for (const file of files)
+    data.db
+      .insert(data.attachments)
+      .values({ ...file, size: file.data.length, createdAt: date })
+      .run();
+  for (const [index, file] of files.entries()) {
+    const scope = index ? { weekStart } : { date };
+    const meta = { id: file.id, name: file.name, mime: file.mime, size: file.data.length };
+    expect(
+      (await call("list_journal_attachments", { scope })).structuredContent.attachments,
+    ).toEqual([meta]);
+    if (!index)
+      expect((await call("get_journal_day", { date })).structuredContent).toMatchObject({
+        exists: true,
+        attachments: [meta],
+      });
+    const [item] = (await call("get_journal_attachment", { scope, id: file.id })).content;
+    expect(index ? item.resource.blob : item.data).toBe(file.data.toString("base64"));
+    expect(index ? item.resource.mimeType : item.mimeType).toBe(file.mime);
+    expect(
+      (
+        await call("get_journal_attachment", {
+          scope: index ? { date } : { weekStart },
+          id: file.id,
+        })
+      ).isError,
+    ).toBe(true);
+  }
+  expect((await call("list_journal_attachments", { scope: { weekStart: date } })).isError).toBe(
+    true,
+  );
 });
 
 it("rejects invalid inputs and unknown trade keys", async () => {

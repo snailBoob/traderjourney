@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { postJson, useApi } from "@/lib/use-api";
@@ -46,6 +47,7 @@ type Trade = {
   profitTarget: number | null;
 };
 type Detail = { trade: Trade; executions: Execution[] };
+type SaveResult = { snapshotSaved?: boolean; unreadLevels?: ("stopLoss" | "profitTarget")[] };
 type Draft = {
   accountId: string;
   symbol: string;
@@ -186,6 +188,7 @@ export function AddTradeDialog({
   }>("/api/trades/annotation-suggestions");
   const [draft, setDraft] = useState<Draft>(emptyDraft(selectedAccountId));
   const [busy, setBusy] = useState(false);
+  const [snapshotNotice, setSnapshotNotice] = useState("");
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
@@ -259,6 +262,7 @@ export function AddTradeDialog({
     setBusy(true);
     setError("");
     let savedTradeKey: string | undefined = tradeKey ?? undefined;
+    let unreadLevels: SaveResult["unreadLevels"];
     try {
       if (
         manualMode &&
@@ -278,7 +282,7 @@ export function AddTradeDialog({
         );
       }
       if (tradeKey) {
-        const saveResult = await postJson<{ snapshotSaved?: boolean }>(
+        const saveResult = await postJson<SaveResult>(
           `/api/trades/${encodeURIComponent(tradeKey)}`,
           {
             notes: draft.notes,
@@ -298,6 +302,7 @@ export function AddTradeDialog({
           },
           "PATCH",
         );
+        unreadLevels = saveResult.unreadLevels;
         if (draft.tradingViewUrl.trim() && !saveResult.snapshotSaved) {
           throw new Error(
             "The trade was not saved with a TradingView snapshot. The snapshot record is missing; the edit window remains open so you can retry.",
@@ -393,7 +398,7 @@ export function AddTradeDialog({
         // update this trade rather than create a duplicate.
         setTradeKey(key);
         {
-          const saveResult = await postJson<{ snapshotSaved?: boolean }>(
+          const saveResult = await postJson<SaveResult>(
             `/api/trades/${encodeURIComponent(key)}`,
             {
               notes: draft.notes,
@@ -413,6 +418,7 @@ export function AddTradeDialog({
             },
             "PATCH",
           );
+          unreadLevels = saveResult.unreadLevels;
           if (draft.tradingViewUrl.trim() && !saveResult.snapshotSaved) {
             throw new Error(
               "The trade was created, but its TradingView snapshot was not stored. The edit window remains open so you can retry.",
@@ -431,6 +437,11 @@ export function AddTradeDialog({
       // Newly saved tags, mistakes, exit reasons, and patterns are queried from persisted trades.
       // Refresh that source after every successful save so they can be reused immediately.
       refreshSuggestions();
+      setSnapshotNotice(
+        unreadLevels?.length
+          ? `Snapshot saved. Could not read ${unreadLevels.map((key) => (key === "stopLoss" ? "SL" : "TP")).join(" or ")}.`
+          : "",
+      );
       if (closeAfter) {
         closeNow();
         onSaved(savedTradeKey);
@@ -467,6 +478,17 @@ export function AddTradeDialog({
 
   return (
     <>
+      {snapshotNotice &&
+        !open &&
+        createPortal(
+          <div className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md">
+            <span role="status">{snapshotNotice}</span>
+            <Button size="sm" variant="ghost" onClick={() => setSnapshotNotice("")}>
+              Dismiss
+            </Button>
+          </div>,
+          document.body,
+        )}
       {selectedAccount && selectedAccount.kind !== "manual" ? (
         <Button
           size="sm"

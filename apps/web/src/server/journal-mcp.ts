@@ -1,8 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { plannedR, tradeR, type AnnotatedTrade } from "@traderjourney/core";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { accounts, attachments, db, journalDays, snapshots, trades } from "@/db";
+import { accounts, attachments, db, journalDays, notes, snapshots, trades } from "@/db";
 import {
   attachmentMime,
   MAX_ATTACHMENT_BASE64_LENGTH,
@@ -12,7 +12,7 @@ import { newId, nowIso } from "./ids";
 import { MCP_GUIDE, type McpAccess } from "@/lib/mcp-settings";
 import { getTimeZone } from "./settings";
 import { getTradeByKey, queryTrades, rowToTrade } from "./trades-query";
-import { saveWeeklyReview } from "./weekly-review";
+import { saveWeeklyReview, weeklyReviewId } from "./weekly-review";
 import {
   createNoteTemplate,
   listNoteTemplates,
@@ -28,6 +28,33 @@ const annotations = {
 };
 
 const date = z.iso.date().describe("Calendar date in the journal timezone (YYYY-MM-DD)");
+const weekStart = date.refine(
+  (value) => new Date(`${value}T00:00:00Z`).getUTCDay() === 1,
+  "weekStart must be a Monday",
+);
+const attachmentScope = z.union([z.strictObject({ date }), z.strictObject({ weekStart })]);
+function attachmentOwner(scope: z.infer<typeof attachmentScope>) {
+  if ("date" in scope)
+    return and(eq(attachments.ownerType, "day"), eq(attachments.ownerId, scope.date));
+  const review = db
+    .select({ id: notes.id })
+    .from(notes)
+    .where(eq(notes.id, weeklyReviewId(scope.weekStart)));
+  return and(eq(attachments.ownerType, "note"), inArray(attachments.ownerId, review));
+}
+function listAttachments(scope: z.infer<typeof attachmentScope>) {
+  return db
+    .select({
+      id: attachments.id,
+      name: attachments.name,
+      mime: attachments.mime,
+      size: attachments.size,
+    })
+    .from(attachments)
+    .where(attachmentOwner(scope))
+    .orderBy(attachments.createdAt, attachments.id)
+    .all();
+}
 const singleFilter = z
   .string()
   .trim()
@@ -399,6 +426,51 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
   );
 
   server.registerTool(
+    "list_journal_attachments",
+    {
+      description:
+        "List file IDs, names, MIME types and byte sizes for one Daily Journal date or one Weekly AI review (weekStart is Monday). Use get_journal_attachment to read a file.",
+      annotations,
+      inputSchema: { scope: attachmentScope },
+    },
+    ({ scope }) => result({ scope, attachments: listAttachments(scope) }),
+  );
+  server.registerTool(
+    "get_journal_attachment",
+    {
+      description:
+        "Read a file returned by list_journal_attachments using its ID and the same scope. Images are returned as MCP images; PDFs as embedded resources containing the original bytes.",
+      annotations,
+      inputSchema: { scope: attachmentScope, id: z.string().min(1).max(200) },
+    },
+    ({ scope, id }) => {
+      const file = db
+        .select({ data: attachments.data, mime: attachments.mime })
+        .from(attachments)
+        .where(and(attachmentOwner(scope), eq(attachments.id, id)))
+        .get();
+      if (!file)
+        return failure(
+          "File not found in this day or weekly review. Check list_journal_attachments.",
+        );
+      const data = file.data.toString("base64");
+      if (file.mime.startsWith("image/"))
+        return { content: [{ type: "image", mimeType: file.mime, data }] };
+      return {
+        content: [
+          {
+            type: "resource",
+            resource: {
+              uri: `${origin}/api/attachments/${encodeURIComponent(id)}`,
+              mimeType: file.mime,
+              blob: data,
+            },
+          },
+        ],
+      };
+    },
+  );
+  server.registerTool(
     "get_journal_day",
     {
       description:
@@ -408,10 +480,12 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
     },
     ({ date }) => {
       const day = db.select().from(journalDays).where(eq(journalDays.date, date)).get();
+      const files = listAttachments({ date });
       return result({
         date,
         timeZone: getTimeZone(),
-        exists: Boolean(day),
+        exists: Boolean(day) || files.length > 0,
+        attachments: files,
         note: day?.note ?? null,
         startTime: day?.startTime ?? null,
         endTime: day?.endTime ?? null,

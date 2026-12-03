@@ -184,8 +184,9 @@ export const PATCH = handler(async (request: Request, { params }: Params) => {
   }
 
   const levelFields = ["stopLoss", "profitTarget"] as const;
+  const missing = levelFields.filter((key) => (body[key] ?? row[key]) == null);
   const levelImage =
-    snapshotUrl && levelFields.some((key) => (body[key] ?? row[key]) == null)
+    snapshotUrl && missing.length
       ? (snapshotToSave?.bytes ??
         db
           .select({ data: snapshots.data })
@@ -193,7 +194,8 @@ export const PATCH = handler(async (request: Request, { params }: Params) => {
           .where(and(eq(snapshots.ownerType, "trade"), eq(snapshots.ownerId, decoded)))
           .get()?.data)
       : undefined;
-  const recognized = levelImage ? await recognizePositionLevels(levelImage) : {};
+  const recognized = levelImage ? await recognizePositionLevels(levelImage, missing) : {};
+  const unreadLevels: (typeof levelFields)[number][] = [];
   let filledStop = false;
   db.transaction((tx) => {
     if (snapshotUrl) {
@@ -209,7 +211,7 @@ export const PATCH = handler(async (request: Request, { params }: Params) => {
         else if (recognized[key] != null) {
           patch[key] = recognized[key];
           if (key === "stopLoss") filledStop = true;
-        }
+        } else if (missing.includes(key)) unreadLevels.push(key);
       }
     }
     if (Object.keys(patch).length)
@@ -250,6 +252,7 @@ export const PATCH = handler(async (request: Request, { params }: Params) => {
   }
   return ok({
     updated: true,
+    unreadLevels,
     snapshotSaved: body.tradingViewUrl === undefined ? undefined : Boolean(storedSnapshot),
   });
 });

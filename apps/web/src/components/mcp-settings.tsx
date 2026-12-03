@@ -153,7 +153,7 @@ export function McpSettings() {
         <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
           <li>
             <strong>Read:</strong> read trades, trade snapshots, trade notes, daily journal notes
-            and text templates.
+            and text templates, and open files attached to daily entries and weekly AI reviews.
           </li>
           <li>
             <strong>Read/Write:</strong> also add or remove trade tags, append to trade and daily

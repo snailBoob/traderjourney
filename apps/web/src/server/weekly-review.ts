@@ -3,11 +3,13 @@ import { db, folders, notes } from "@/db";
 import { REVIEW_FOLDER } from "@/lib/mcp-settings";
 import { newId, nowIso } from "./ids";
 
+export const weeklyReviewId = (weekStart: string) => `weekly-ai-review-${weekStart}`;
+
 export function saveWeeklyReview(weekStart: string, markdown: string) {
   const monday = new Date(`${weekStart}T00:00:00Z`);
   if (monday.getUTCDay() !== 1) return { error: "weekStart must be a Monday." };
   const sunday = new Date(monday.getTime() + 6 * 86400000).toISOString().slice(0, 10);
-  const id = `weekly-ai-review-${weekStart}`;
+  const id = weeklyReviewId(weekStart);
   // Store markup as text, not executable HTML/JSX in the notebook editor.
   const content = markdown.replaceAll("<", "&lt;");
   return db.transaction(
