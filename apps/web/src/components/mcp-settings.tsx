@@ -158,8 +158,8 @@ export function McpSettings() {
           </li>
           <li>
             <strong>Read/Write:</strong> also add or remove trade tags, append to trade and daily
-            notes, upload daily journal files, replace summary blocks, create templates and save new
-            reviews to Notes → {REVIEW_FOLDER}.
+            notes, upload daily journal files, replace summary blocks, create templates, and create
+            or edit reviews in Notes → {REVIEW_FOLDER}, including adding or removing review files.
           </li>
         </ul>
         <details>

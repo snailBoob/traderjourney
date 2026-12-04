@@ -26,7 +26,7 @@ export const MCP_GUIDE = [
   },
   {
     title: "Save the review",
-    text: `Show the draft first and ask for approval. With Read/Write, use save_weekly_review with the Monday of that week and the approved text. The first save creates Notes → ${REVIEW_FOLDER}. Existing reviews cannot be updated or deleted via MCP.`,
+    text: `Show the full draft first and ask for approval. With Read/Write, use save_weekly_review with the Monday of that week and the approved text. The first save creates Notes → ${REVIEW_FOLDER}. For an existing review, use update_weekly_review to replace its text while keeping its files. Use add_weekly_review_attachment for a PDF, PNG, JPEG or WebP up to 8 MiB. To remove one file, use remove_weekly_review_attachment with its ID from list_journal_attachments and the same weekStart.`,
   },
   {
     title: "Add a trade note",

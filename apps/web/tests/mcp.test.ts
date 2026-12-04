@@ -144,6 +144,7 @@ it("initializes and exposes only read-only tools for the legacy token", async ()
     "get_mcp_guide",
     "get_trade",
     "get_trade_snapshot",
+    "get_weekly_review",
     "list_journal_attachments",
     "list_note_templates",
     "list_summary_blocks",
@@ -512,6 +513,49 @@ it("manages independent tokens and only allows Read/Write to add weekly reviews"
     expect.arrayContaining([
       expect.objectContaining({ id: saved.id, folderId: saved.folderId, content: review.markdown }),
     ]),
+  );
+  const week = { weekStart: review.weekStart };
+  const missing = { weekStart: "2026-05-18" };
+  const weekFile = { ...week, name: file.name, base64: file.base64 };
+  const update = { ...week, markdown: "Revised <plan>" };
+  for (const [name, args] of [
+    ["update_weekly_review", update],
+    ["add_weekly_review_attachment", weekFile],
+    ["remove_weekly_review_attachment", { ...week, id: uploaded.id }],
+  ] as const) {
+    expect(await invoke(reader.token, name, args)).toMatchObject({ isError: true });
+  }
+  expect(
+    await invoke(writer.token, "update_weekly_review", { ...update, ...missing }),
+  ).toMatchObject({ isError: true });
+  expect(
+    await invoke(writer.token, "add_weekly_review_attachment", { ...weekFile, ...missing }),
+  ).toMatchObject({ isError: true });
+  const attached = (await invoke(writer.token, "add_weekly_review_attachment", weekFile))
+    .structuredContent;
+  expect(attached).toMatchObject({ ...week, name: file.name, mime: "application/pdf" });
+  expect(await invoke(writer.token, "update_weekly_review", update)).toMatchObject({
+    structuredContent: { updated: true },
+  });
+  expect(await invoke(reader.token, "get_weekly_review", week)).toMatchObject({
+    structuredContent: { id: saved.id, markdown: "Revised &lt;plan>" },
+  });
+  for (const args of [
+    { weekStart: "2026-05-11", id: attached.id },
+    { ...week, id: uploaded.id },
+  ]) {
+    expect(await invoke(writer.token, "remove_weekly_review_attachment", args)).toMatchObject({
+      isError: true,
+    });
+  }
+  const files = async () =>
+    (await invoke(reader.token, "list_journal_attachments", { scope: week })).structuredContent;
+  expect((await files()).attachments).toContainEqual(expect.objectContaining({ id: attached.id }));
+  expect(
+    await invoke(writer.token, "remove_weekly_review_attachment", { ...week, id: attached.id }),
+  ).toMatchObject({ structuredContent: { removed: true } });
+  expect((await files()).attachments).not.toContainEqual(
+    expect.objectContaining({ id: attached.id }),
   );
   expect((await manage("DELETE", { id: writer.connection.id })).status).toBe(200);
   expect(

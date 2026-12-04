@@ -18,7 +18,9 @@ export function saveWeeklyReview(weekStart: string, markdown: string) {
       if (previous) {
         return previous.content === content
           ? { id, folderId: previous.folderId, created: false }
-          : { error: "A review for this week already exists. Edit it in Notes if needed." };
+          : {
+              error: "A review for this week already exists. Use update_weekly_review to edit it.",
+            };
       }
       const folder = tx
         .select({ id: folders.id })

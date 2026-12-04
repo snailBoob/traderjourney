@@ -97,6 +97,42 @@ const failure = (text: string) => ({
   content: [{ type: "text" as const, text }],
 });
 
+const reviewText = z.string().trim().min(1).max(20000).describe("Approved review Markdown");
+const fileInput = {
+  name: z.string().trim().min(1).max(200).describe("Display filename"),
+  base64: z
+    .string()
+    .min(1)
+    .max(MAX_ATTACHMENT_BASE64_LENGTH)
+    .describe("Standard padded base64 file contents, without a data URL prefix"),
+};
+function addAttachment(scope: z.infer<typeof attachmentScope>, name: string, base64: string) {
+  const data = Buffer.from(base64, "base64");
+  if (data.length > MAX_ATTACHMENT_SIZE || data.toString("base64") !== base64)
+    return failure("Provide a base64-encoded file up to 8 MiB.");
+  const mime = attachmentMime(data);
+  if (!mime) return failure("Supported files: PNG, JPEG, WebP and PDF.");
+  return db.transaction(
+    (tx) => {
+      const owner =
+        "date" in scope
+          ? { ownerType: "day" as const, ownerId: scope.date }
+          : { ownerType: "note" as const, ownerId: weeklyReviewId(scope.weekStart) };
+      if (
+        owner.ownerType === "note" &&
+        !tx.select({ id: notes.id }).from(notes).where(eq(notes.id, owner.ownerId)).get()
+      )
+        return failure("Weekly review not found. Create it with save_weekly_review first.");
+      const file = { id: newId(), name, mime, size: data.length };
+      tx.insert(attachments)
+        .values({ ...file, ...owner, data, createdAt: nowIso() })
+        .run();
+      return result({ ...scope, ...file });
+    },
+    { behavior: "immediate" },
+  );
+}
+
 const snapshotOwner = (key: string) =>
   and(eq(snapshots.ownerType, "trade"), eq(snapshots.ownerId, key));
 
@@ -152,6 +188,22 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
     },
   );
 
+  server.registerTool(
+    "get_weekly_review",
+    {
+      description: "Read the current text of a weekly review before drafting changes.",
+      annotations,
+      inputSchema: { weekStart },
+    },
+    ({ weekStart }) => {
+      const review = db
+        .select({ id: notes.id, markdown: notes.content })
+        .from(notes)
+        .where(eq(notes.id, weeklyReviewId(weekStart)))
+        .get();
+      return review ? result({ weekStart, ...review }) : failure("Weekly review not found.");
+    },
+  );
   if (access === "read-write") {
     server.registerTool(
       "append_journal_day_note",
@@ -190,27 +242,55 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
         description:
           "Add a file to Files on the selected daily journal date. Accepts PDF, PNG, JPEG or WebP up to 8 MiB. Returns file metadata.",
         annotations: { ...annotations, readOnlyHint: false, idempotentHint: false },
-        inputSchema: {
-          date,
-          name: z.string().trim().min(1).max(200).describe("Display filename"),
-          base64: z
-            .string()
-            .min(1)
-            .max(MAX_ATTACHMENT_BASE64_LENGTH)
-            .describe("Standard padded base64 file contents, without a data URL prefix"),
-        },
+        inputSchema: { date, ...fileInput },
       },
-      ({ date, name, base64 }) => {
-        const data = Buffer.from(base64, "base64");
-        if (data.length > MAX_ATTACHMENT_SIZE || data.toString("base64") !== base64)
-          return failure("Provide a base64-encoded file up to 8 MiB.");
-        const mime = attachmentMime(data);
-        if (!mime) return failure("Supported files: PNG, JPEG, WebP and PDF.");
-        const file = { id: newId(), name, mime, size: data.length };
-        db.insert(attachments)
-          .values({ ...file, ownerType: "day", ownerId: date, data, createdAt: nowIso() })
+      ({ date, name, base64 }) => addAttachment({ date }, name, base64),
+    );
+    server.registerTool(
+      "add_weekly_review_attachment",
+      {
+        description: "Attach a PDF, PNG, JPEG or WebP up to 8 MiB to an existing weekly review.",
+        annotations: { ...annotations, readOnlyHint: false, idempotentHint: false },
+        inputSchema: { weekStart, ...fileInput },
+      },
+      ({ weekStart, name, base64 }) => addAttachment({ weekStart }, name, base64),
+    );
+    server.registerTool(
+      "remove_weekly_review_attachment",
+      {
+        description:
+          "Remove one file from a weekly review. Use the ID from list_journal_attachments for the same week.",
+        annotations: { ...annotations, readOnlyHint: false, destructiveHint: true },
+        inputSchema: { weekStart, id: z.string().min(1).max(200) },
+      },
+      ({ weekStart, id }) => {
+        const { changes } = db
+          .delete(attachments)
+          .where(and(attachmentOwner({ weekStart }), eq(attachments.id, id)))
           .run();
-        return result({ date, ...file });
+        return changes
+          ? result({ weekStart, id, removed: true })
+          : failure("File not found in this weekly review.");
+      },
+    );
+    server.registerTool(
+      "update_weekly_review",
+      {
+        description:
+          "Replace the full text of an existing weekly review with the approved Markdown. Preserves its files.",
+        annotations: { ...annotations, readOnlyHint: false, destructiveHint: true },
+        inputSchema: { weekStart, markdown: reviewText },
+      },
+      ({ weekStart, markdown }) => {
+        const id = weeklyReviewId(weekStart);
+        const { changes } = db
+          .update(notes)
+          .set({ content: markdown.replaceAll("<", "&lt;"), updatedAt: nowIso() })
+          .where(eq(notes.id, id))
+          .run();
+        return changes
+          ? result({ id, weekStart, updated: true })
+          : failure("Weekly review not found. Create it with save_weekly_review first.");
       },
     );
     server.registerTool(
@@ -309,12 +389,7 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
           weekStart: date.describe(
             "Monday of the review week in the journal timezone (YYYY-MM-DD)",
           ),
-          markdown: z
-            .string()
-            .trim()
-            .min(1)
-            .max(20000)
-            .describe("The text of the review approved by the user"),
+          markdown: reviewText,
         },
       },
       ({ weekStart, markdown }) => {
