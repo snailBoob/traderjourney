@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerSummaryTools } from "./summary-tools";
 import { plannedR, tradeR, type AnnotatedTrade } from "@traderjourney/core";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -109,6 +110,7 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
     },
   );
 
+  registerSummaryTools(server, access === "read-write");
   server.registerTool(
     "get_mcp_guide",
     {

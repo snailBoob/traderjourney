@@ -1,9 +1,4 @@
-import type { Missed, Outcome } from "./types";
-export const outcomeLabel = (outcome: Outcome | null) => {
-  if (outcome === "back_to_entry") return "Back to entry";
-  if (outcome === "extended_to_2r") return "Extended to 2R";
-  return "—";
-};
+import type { Missed } from "./types";
 
 export const dateKey = (value: string) => {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;

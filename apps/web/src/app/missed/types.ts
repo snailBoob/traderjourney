@@ -1,5 +1,3 @@
-export const OUTCOMES = ["back_to_entry", "extended_to_2r"] as const;
-export type Outcome = (typeof OUTCOMES)[number];
 export type RuleCheck = { rule: string; followed: boolean | null };
 
 export interface Missed {
@@ -8,7 +6,8 @@ export interface Missed {
   observedAt: string;
   createdAt: string;
   playbookId: string | null;
-  outcome: Outcome | null;
+  outcome: string | null;
+  outcomeTag?: string | null;
   tradingViewUrl: string | null;
   notes: string;
   tags: string[];

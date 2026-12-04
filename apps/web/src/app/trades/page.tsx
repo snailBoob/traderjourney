@@ -22,6 +22,7 @@ import { MonetaryValue } from "@/components/privacy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SummarySlots, type SummaryValues } from "@/components/summary-slots";
 import { Skeleton } from "@/components/ui/skeleton";
 import Loading from "@/app/loading";
 import { postJson, useApi } from "@/lib/use-api";
@@ -87,6 +88,7 @@ function Trades() {
   const { data, error, refresh } = useApi<{
     trades: TradeRow[];
     metrics: TradeMetrics;
+    blocks?: SummaryValues;
     timeZone: string;
   }>(`/api/trades?view=list&${query}`);
   const searchParams = useSearchParams();
@@ -529,47 +531,51 @@ function Trades() {
       <div className="space-y-3 p-4">
         {m && (
           <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>Net cumulative P&L</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Pnl value={m.netPnl} className="text-xl font-semibold" />
-                <span className="ml-2 text-xs text-muted-foreground">{m.closedTrades} trades</span>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Profit factor</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <span className="text-xl font-semibold tnum">
-                  {m.profitFactorIsInfinite
-                    ? "∞"
-                    : m.profitFactor === null
-                      ? "—"
-                      : fmtNumber(m.profitFactor)}
-                </span>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Trade win %</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <span className="text-xl font-semibold tnum">{fmtPercent(m.winRate)}</span>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Avg win / loss</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <span className="text-xl font-semibold tnum">
-                  {m.avgWinLossRatio === null ? "—" : fmtNumber(m.avgWinLossRatio)}
-                </span>
-              </CardContent>
-            </Card>
+            <SummarySlots blocks={data?.blocks}>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Net cumulative P&L</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Pnl value={m.netPnl} className="text-xl font-semibold" />
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {m.closedTrades} trades
+                  </span>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Profit factor</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <span className="text-xl font-semibold tnum">
+                    {m.profitFactorIsInfinite
+                      ? "∞"
+                      : m.profitFactor === null
+                        ? "—"
+                        : fmtNumber(m.profitFactor)}
+                  </span>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Trade win %</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <span className="text-xl font-semibold tnum">{fmtPercent(m.winRate)}</span>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Avg win / loss</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <span className="text-xl font-semibold tnum">
+                    {m.avgWinLossRatio === null ? "—" : fmtNumber(m.avgWinLossRatio)}
+                  </span>
+                </CardContent>
+              </Card>
+            </SummarySlots>
           </div>
         )}
 

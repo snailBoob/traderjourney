@@ -146,7 +146,9 @@ it("initializes and exposes only read-only tools for the legacy token", async ()
     "get_trade_snapshot",
     "list_journal_attachments",
     "list_note_templates",
+    "list_summary_blocks",
     "list_trades",
+    "preview_summary_block",
   ]);
   expect(
     tools.every(
@@ -280,6 +282,66 @@ it("pauses both token types without replacing them and caps managed connections 
     service.setMcpEnabled(true);
     ids.forEach(service.revokeMcpConnection);
     session.mockReset();
+  }
+});
+
+it("previews a formula, changes only the intended slot and rejects stale or unauthorized writes", async () => {
+  const service = await import("../src/server/mcp-connections");
+  const writer = service.createMcpConnection("Summary test", "read-write")!;
+  try {
+    const args = {
+      page: "journal",
+      slot: 3,
+      definition: {
+        title: "Average daily R",
+        unit: "R",
+        terms: [{ field: "realizedR", aggregate: "sum", daily: "average" }],
+      },
+    };
+    const read = async () =>
+      (await call("list_summary_blocks", { page: "journal" })).structuredContent.blocks;
+    const before = await read();
+    const preview = (await call("preview_summary_block", args)).structuredContent;
+    expect(preview.previous).toBe("According to Daily Bias");
+    expect(await read()).toEqual(before);
+    const replace = { ...args, previewId: preview.previewId };
+    expect((await call("replace_summary_block", replace)).isError).toBe(true);
+    const write = async () =>
+      (
+        await (
+          await request(
+            "tools/call",
+            { name: "replace_summary_block", arguments: replace },
+            { Authorization: `Bearer ${writer.token}` },
+          )
+        ).json()
+      ).result;
+    expect((await write()).structuredContent.slot).toBe(3);
+    expect((await write()).isError).toBe(true);
+    const after = await read();
+    expect(after.map((v: { title: string }) => v.title)).toEqual([
+      before[0].title,
+      before[1].title,
+      "Average daily R",
+      before[3].title,
+    ]);
+    expect((await call("preview_summary_block", { ...args, page: "missed" })).isError).toBe(true);
+    expect(
+      (
+        await call("preview_summary_block", {
+          ...args,
+          page: "trades",
+          definition: {
+            title: "Average net",
+            unit: "number",
+            terms: [{ stat: "netPnl" }, { stat: "closedTrades" }],
+            operators: ["divide"],
+          },
+        })
+      ).structuredContent.sample.value,
+    ).toBe(4);
+  } finally {
+    service.revokeMcpConnection(writer.connection.id);
   }
 });
 

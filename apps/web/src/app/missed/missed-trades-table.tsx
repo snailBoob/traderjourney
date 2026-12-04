@@ -21,8 +21,8 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ExpandedMissedTrade } from "./expanded-missed-trade";
-import { formatDate, outcomeLabel, rulesFollowedPercent } from "./format";
-import { type Missed, type Outcome, type Playbook } from "./types";
+import { formatDate, rulesFollowedPercent } from "./format";
+import { type Missed, type Playbook } from "./types";
 const features = tableFeatures({
   rowSortingFeature,
   columnVisibilityFeature,
@@ -97,9 +97,16 @@ export function MissedTradesTable({
       },
       {
         id: "outcome",
-        accessorKey: "outcome",
+        accessorKey: "outcomeTag",
         header: "Outcome",
-        cell: ({ getValue }) => <span>{outcomeLabel(getValue<Outcome | null>())}</span>,
+        cell: ({ row }) =>
+          row.original.outcome ? (
+            <Badge variant="secondary" className="text-[10px]">
+              {row.original.outcomeTag}
+            </Badge>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
       },
       {
         id: "rulesFollowed",

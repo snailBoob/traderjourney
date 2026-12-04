@@ -12,6 +12,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { saveUiPreference, useUiPreferences } from "@/lib/ui-preferences-client";
 import { useApi } from "@/lib/use-api";
+import { SummarySlots } from "@/components/summary-slots";
 import { fmtPercent } from "@/lib/utils";
 import { ColumnMenu, ColumnHeading, ColumnDrag } from "@/components/table-columns";
 import * as Popover from "@radix-ui/react-popover";
@@ -242,30 +243,32 @@ function Journal() {
         }
       />
       <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
-        <Summary
-          title="Consecutive winning days"
-          value={String(data?.summary.consecutiveWinningDays ?? "–")}
-        />
-        <Summary
-          title="Consecutive losing days"
-          value={String(data?.summary.consecutiveLosingDays ?? "–")}
-        />
-        <Summary
-          title="According to Daily Bias"
-          value={
-            data?.summary.accordingToDailyBias == null
-              ? "–"
-              : fmtPercent(data.summary.accordingToDailyBias, 0)
-          }
-        />
-        <Summary
-          title="Routine completion"
-          value={
-            data?.summary.routineCompletion == null
-              ? "–"
-              : fmtPercent(data.summary.routineCompletion, 0)
-          }
-        />
+        <SummarySlots blocks={data?.blocks}>
+          <Summary
+            title="Consecutive winning days"
+            value={String(data?.summary.consecutiveWinningDays ?? "–")}
+          />
+          <Summary
+            title="Consecutive losing days"
+            value={String(data?.summary.consecutiveLosingDays ?? "–")}
+          />
+          <Summary
+            title="According to Daily Bias"
+            value={
+              data?.summary.accordingToDailyBias == null
+                ? "–"
+                : fmtPercent(data.summary.accordingToDailyBias, 0)
+            }
+          />
+          <Summary
+            title="Routine completion"
+            value={
+              data?.summary.routineCompletion == null
+                ? "–"
+                : fmtPercent(data.summary.routineCompletion, 0)
+            }
+          />
+        </SummarySlots>
       </div>
       <div className="space-y-3 px-4 pb-4">
         {error && (

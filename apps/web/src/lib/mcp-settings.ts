@@ -13,6 +13,10 @@ export const REVIEW_FOLDER = "Weekly AI reviews";
 
 export const MCP_GUIDE = [
   {
+    title: "Replace a summary block",
+    text: "List the four slots on journal, trades or missed with list_summary_blocks. Build a formula from the available fields, preview it with preview_summary_block and show the sample and its scope. With Read/Write, apply the displayed preview using replace_summary_block. Reload the page; the saved formula follows the current filters.",
+  },
+  {
     title: "Connect your assistant",
     text: "In Settings → MCP, create a connection and select its access. Open Setup prompt under the connection for help configuring any client that supports Streamable HTTP and Bearer authentication. Enter the token in your client’s secure settings, never in chat. Use HTTPS outside a trusted private network.",
   },

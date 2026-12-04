@@ -1,6 +1,7 @@
 "use client";
 
-import { dateKey, rulesFollowedPercent } from "./format";
+import { missedSummary } from "@/lib/missed-summary";
+import { dateKey } from "./format";
 import { MissedTradeEditor } from "./missed-trade-editor";
 import { MissedTradesTable } from "./missed-trades-table";
 import { type Missed, type Playbook } from "./types";
@@ -8,6 +9,7 @@ import { type Missed, type Playbook } from "./types";
 import { FilterBar, useFilters } from "@/components/filter-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SummarySlots, type SummaryValues } from "@/components/summary-slots";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { postJson, useApi } from "@/lib/use-api";
 import { snapshotImageSrc } from "@/lib/snapshot-image";
@@ -25,7 +27,7 @@ export default function MissedPage() {
 
 function MissedContent() {
   const { query: filterQuery, values: filterValues } = useFilters("missed");
-  const { data, error, refresh } = useApi<{ trades: Missed[] }>(
+  const { data, error, refresh } = useApi<{ trades: Missed[]; blocks?: SummaryValues }>(
     `/api/workspace/missed?${filterQuery}`,
   );
   const { data: books } = useApi<{ playbooks: Playbook[] }>("/api/playbooks");
@@ -67,27 +69,13 @@ function MissedContent() {
     tags: string[];
   }>("/api/trades/annotation-suggestions");
   const tagSuggestions = annotationSuggestions?.tags ?? [];
+  const { data: outcomeList, refresh: refreshOutcomes } = useApi<{ outcomes: { label: string }[] }>(
+    "/api/workspace/outcomes",
+  );
 
   const rangeFilteredRows = data?.trades ?? [];
 
-  const totals = useMemo(() => {
-    const total = rangeFilteredRows.length;
-    const back = rangeFilteredRows.filter((row) => row.outcome === "back_to_entry").length;
-    const extended = rangeFilteredRows.filter((row) => row.outcome === "extended_to_2r").length;
-    const assessedRows = rangeFilteredRows.filter((row) => row.ruleReview.assessed > 0);
-    const averageRulesFollowed = assessedRows.length
-      ? Math.round(
-          assessedRows.reduce((sum, row) => sum + (rulesFollowedPercent(row) ?? 0), 0) /
-            assessedRows.length,
-        )
-      : null;
-    return {
-      total,
-      backPercent: total ? Math.round((back / total) * 100) : 0,
-      extendedPercent: total ? Math.round((extended / total) * 100) : 0,
-      rulesFollowedPercent: averageRulesFollowed,
-    };
-  }, [rangeFilteredRows]);
+  const totals = useMemo(() => missedSummary(rangeFilteredRows), [rangeFilteredRows]);
 
   function edit(trade?: Missed, requestedFocus: "note" | "snapshot" | null = null) {
     setFailure("");
@@ -123,41 +111,43 @@ function MissedContent() {
 
         <div className="space-y-3 p-4">
           <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>Number of missed trades</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <span className="text-xl font-semibold tnum">{totals.total}</span>
-                <span className="ml-2 text-xs text-muted-foreground">{selectedStrategyName}</span>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Back to entry %</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <span className="text-xl font-semibold tnum">{totals.backPercent}%</span>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Extended to 2R %</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <span className="text-xl font-semibold tnum">{totals.extendedPercent}%</span>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Rules followed %</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <span className="text-xl font-semibold tnum">
-                  {totals.rulesFollowedPercent === null ? "–" : `${totals.rulesFollowedPercent}%`}
-                </span>
-              </CardContent>
-            </Card>
+            <SummarySlots blocks={data?.blocks}>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Number of missed trades</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <span className="text-xl font-semibold tnum">{totals.total}</span>
+                  <span className="ml-2 text-xs text-muted-foreground">{selectedStrategyName}</span>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Back to entry %</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <span className="text-xl font-semibold tnum">{totals.backPercent}%</span>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Extended to 2R %</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <span className="text-xl font-semibold tnum">{totals.extendedPercent}%</span>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Rules followed %</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <span className="text-xl font-semibold tnum">
+                    {totals.rulesFollowedPercent === null ? "–" : `${totals.rulesFollowedPercent}%`}
+                  </span>
+                </CardContent>
+              </Card>
+            </SummarySlots>
           </div>
 
           <MissedTradesTable
@@ -264,11 +254,13 @@ function MissedContent() {
               focusTarget={editorRequest.focus}
               books={books}
               tagSuggestions={tagSuggestions}
+              outcomeSuggestions={outcomeList?.outcomes.map((item) => item.label)}
               failure={failure}
               setFailure={setFailure}
               onClose={() => setEditorRequest(null)}
               onSaved={(savedId, entry) => {
                 refreshAnnotationSuggestions();
+                refreshOutcomes();
                 if (savedId) {
                   setExpanded(savedId);
                   setPendingSavedEntry(null);

@@ -82,6 +82,9 @@ export function FilterFields({
     "/api/playbooks",
   );
   const set = (key: FilterKey, v: string) => onChange({ ...value, [key]: v });
+  const { data: outcomeList } = useApi<{ outcomes: { id: string; label: string }[] }>(
+    scope === "missed" ? "/api/workspace/outcomes" : null,
+  );
   const setCustom = (key: "missedRuleFollowed", v: string) => onChange({ ...value, [key]: v });
   const input = (key: FilterKey, label: string, type = "text") => (
     <Field key={key} label={label}>
@@ -202,10 +205,11 @@ export function FilterFields({
             (playbooks?.playbooks ?? []).map((p) => [p.id, p.name]),
           )}
           {input("tag", "Required tags (comma-separated)")}
-          {select("status", "Outcome", [
-            ["back_to_entry", "Back to entry"],
-            ["extended_to_2r", "Extended to 2R"],
-          ])}
+          {select(
+            "status",
+            "Outcome",
+            (outcomeList?.outcomes ?? []).map(({ id, label }) => [id, label]),
+          )}
           <Field label="Rules followed">
             <span className="journal-filter-select relative block min-w-0">
               <OptionSelect

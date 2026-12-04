@@ -19,6 +19,7 @@ export interface JournalDay {
   routine: { completed: number; total: number; score: number | null; remaining: RoutineRow[] };
 }
 export interface JournalListPayload {
+  blocks?: import("@/components/summary-slots").SummaryValues;
   days: JournalDay[];
   pagination: {
     page: number;

@@ -15,7 +15,8 @@ const state = vi.hoisted(() => ({
         observedAt: "2026-11-01",
         createdAt: "2026-11-01",
         playbookId: "s1",
-        outcome: null,
+        outcome: "back_to_entry",
+        outcomeTag: "Back to entry",
         tradingViewUrl: null,
         notes: "Existing note",
         tags: ["tag"],
@@ -46,7 +47,12 @@ vi.mock("@/lib/use-api", () => ({
       ? { data: state.data, refresh: state.refresh }
       : url === "/api/playbooks"
         ? { data: state.books }
-        : { data: state.suggestions, refresh: state.refreshTags },
+        : url === "/api/workspace/outcomes"
+          ? {
+              data: { outcomes: [{ id: "back_to_entry", label: "Back to entry" }] },
+              refresh: vi.fn(),
+            }
+          : { data: state.suggestions, refresh: state.refreshTags },
 }));
 vi.mock("@/lib/ui-preferences-client", () => ({
   useUiPreferences: () => ({ data: state.preferences }),
@@ -163,6 +169,7 @@ it("preserves the existing fields on save, refreshes tags and list, and keeps de
       id: "missed-1",
       symbol: "TEST",
       notes: "Existing note",
+      outcomeTag: "Back to entry",
       tags: ["tag"],
       ruleChecks: [{ rule: "First rule", followed: true }],
     }),

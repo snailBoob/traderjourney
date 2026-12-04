@@ -155,11 +155,24 @@ it("preserves local closing days across DST, note-only days and period totals", 
 });
 
 it("totals realised R across the whole local day and distinguishes missing risk from zero", async () => {
+  const { saveBlock } = await import("../src/server/summary-blocks");
+  saveBlock("journal", 3, {
+    title: "Average daily R",
+    unit: "R",
+    terms: [{ field: "realizedR", aggregate: "sum", daily: "average" }],
+  });
   const total = async () => (await read("?symbol=b")).days[0].totalRealizedR;
   db.update(trades).set({ stopLoss: 80 }).where(eq(trades.key, "b")).run();
   expect(await total()).toBeNull();
   db.update(trades).set({ stopLoss: 90 }).where(eq(trades.key, "c")).run();
   expect(await total()).toBe(4);
+  expect((await read("?symbol=b")).blocks).toMatchObject([
+    null,
+    null,
+    { title: "Average daily R", value: 4 },
+    null,
+  ]);
+  expect((await read("?from=2026-04-01")).blocks[2].value).toBeNull();
   db.update(trades).set({ stopLoss: 70 }).where(eq(trades.key, "c")).run();
   expect(await total()).toBe(0);
   expect((await read("?from=2026-04-01")).days[0].totalRealizedR).toBeNull();

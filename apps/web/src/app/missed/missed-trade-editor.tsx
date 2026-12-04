@@ -10,13 +10,13 @@ import { OptionSelect } from "@/components/ui/option-select";
 import { HelpHint } from "@/components/ui/tooltip";
 import { postJson } from "@/lib/use-api";
 import { useEffect, useId, useRef, useState } from "react";
-import { dateKey, outcomeLabel } from "./format";
-import { OUTCOMES, type Missed, type Outcome, type Playbook, type RuleCheck } from "./types";
+import { dateKey } from "./format";
+import { type Missed, type Playbook, type RuleCheck } from "./types";
 const blank = () => ({
   symbol: "",
   observedAt: new Date().toISOString().slice(0, 10),
   playbookId: "",
-  outcome: "" as Outcome | "",
+  outcome: "",
   tags: [] as string[],
   tradingViewUrl: "",
   notes: "",
@@ -27,6 +27,7 @@ export function MissedTradeEditor({
   focusTarget,
   books,
   tagSuggestions,
+  outcomeSuggestions = [],
   failure,
   setFailure,
   onClose,
@@ -36,6 +37,7 @@ export function MissedTradeEditor({
   focusTarget: "note" | "snapshot" | null;
   books?: { playbooks: Playbook[] } | null;
   tagSuggestions: string[];
+  outcomeSuggestions?: string[];
   failure: string;
   setFailure: (message: string) => void;
   onClose: () => void;
@@ -48,7 +50,7 @@ export function MissedTradeEditor({
           symbol: trade.symbol,
           observedAt: dateKey(trade.observedAt),
           playbookId: trade.playbookId ?? "",
-          outcome: trade.outcome ?? "",
+          outcome: trade.outcomeTag ?? "",
           tags: trade.tags,
           tradingViewUrl: trade.tradingViewUrl ?? "",
           notes: trade.notes,
@@ -126,18 +128,12 @@ export function MissedTradeEditor({
             />
           </Field>
           <Field label="Outcome">
-            <OptionSelect
-              className={fieldClass}
-              value={draft.outcome}
-              onValueChange={(next) => setDraft({ ...draft, outcome: next as Outcome | "" })}
-            >
-              <option value="">Select outcome</option>
-              {OUTCOMES.map((outcome) => (
-                <option key={outcome} value={outcome}>
-                  {outcomeLabel(outcome)}
-                </option>
-              ))}
-            </OptionSelect>
+            <TagInput
+              value={draft.outcome ? [draft.outcome] : []}
+              suggestions={outcomeSuggestions}
+              placeholder="Type an outcome..."
+              onChange={(items) => setDraft({ ...draft, outcome: items.at(-1) ?? "" })}
+            />
           </Field>
         </div>
 
@@ -254,7 +250,7 @@ export function MissedTradeEditor({
                     symbol: draft.symbol,
                     observedAt: draft.observedAt,
                     playbookId: draft.playbookId,
-                    outcome: draft.outcome,
+                    outcomeTag: draft.outcome,
                     tags: draft.tags,
                     tradingViewUrl: draft.tradingViewUrl,
                     notes: draft.notes,
