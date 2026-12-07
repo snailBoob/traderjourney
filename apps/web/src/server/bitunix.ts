@@ -472,16 +472,15 @@ export const syncBitunix = async (
       unresolvedBefore.has(position.positionId)
     );
   });
-  const positionIds = [
-    ...new Set(
-      [...relevantHistoryPositions, ...positions]
-        .map((position) => position.positionId)
-        .filter(
-          (positionId): positionId is string =>
-            typeof positionId === "string" && positionId.length > 0,
-        ),
-    ),
-  ];
+  const listedPositionIds = new Set(
+    [...relevantHistoryPositions, ...positions]
+      .map((position) => position.positionId)
+      .filter(
+        (positionId): positionId is string =>
+          typeof positionId === "string" && positionId.length > 0,
+      ),
+  );
+  const positionIds = [...new Set([...listedPositionIds, ...unresolvedBefore])];
   // Sequential position reads avoid an unbounded fan-out and stop issuing new
   // work after an unrecoverable error. Pagination/retries use the same limiter.
   const positionTrades = [];
@@ -496,7 +495,13 @@ export const syncBitunix = async (
   );
   const unresolvedPositionIds = positionTrades
     .filter(({ positionId, result }) => {
-      if (result.trades.length === 0 || result.trades.length < result.total) return true;
+      if (
+        !listedPositionIds.has(positionId) ||
+        result.trades.length === 0 ||
+        result.trades.length < result.total ||
+        result.trades.some((trade) => toFiniteNumber(trade.ctime) === null)
+      )
+        return true;
       if (!relevantHistoryPositions.some((position) => position.positionId === positionId))
         return false;
       const net = result.trades.reduce(
@@ -592,7 +597,10 @@ export const syncBitunix = async (
   });
 
   const fallbackRows: ImportedExecution[] =
-    tradeRows.length === 0 && historyPositions.length === 0 && positions.length === 0
+    tradeRows.length === 0 &&
+    historyPositions.length === 0 &&
+    positions.length === 0 &&
+    positionIds.length === 0
       ? historyOrderResult.orders.flatMap((order, index) => {
           const ctime = toFiniteNumber(order.ctime);
           const price = Number(order.price);

@@ -105,6 +105,8 @@ it("resets Bitunix's history cursor while keeping its last known account data", 
         bitunixCursorAt: "2026-11-13",
         bitunixImportInitialized: true,
         bitunixFundingBackfillComplete: true,
+        bitunixHistorySweepVersion: 1,
+        bitunixUnresolvedPositionIds: ["old-range"],
       }),
     })
     .run();

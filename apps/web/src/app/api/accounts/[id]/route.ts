@@ -57,6 +57,8 @@ export const PATCH = handler(async (request: Request, { params }: Params) => {
         delete snapshot.bitunixCursorAt;
         delete snapshot.bitunixImportInitialized;
         delete snapshot.bitunixFundingBackfillComplete;
+        delete snapshot.bitunixHistorySweepVersion;
+        delete snapshot.bitunixUnresolvedPositionIds;
         patch.snapshotJson = JSON.stringify(snapshot);
       }
       if (

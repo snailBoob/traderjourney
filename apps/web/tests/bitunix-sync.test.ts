@@ -248,6 +248,79 @@ it("repairs old misplaced funding and handles received funding and corrections t
   }
 });
 
+it("retries a persistently missing position without repeating a completed historical sweep", async () => {
+  const queried = () =>
+    calls
+      .filter(({ url }) => url.pathname.endsWith("get_history_trades"))
+      .map(({ url }) => url.searchParams.get("positionId"));
+  vi.setSystemTime(Date.now() + 72 * 3_600_000);
+  history = Array.from({ length: 207 }, (_, i) => position(`old-${i}`));
+  intercept = (url) => {
+    if (!url.pathname.endsWith("get_history_positions")) return;
+    const skip = Number(url.searchParams.get("skip"));
+    return reply({ positionList: history.slice(skip, skip + 100), total: history.length });
+  };
+  await settle(syncAccount("bitunix"));
+  expect(queried()).toHaveLength(207);
+  const missing = "missing";
+  pending = [{ positionId: missing }];
+  emptyIds.add(missing);
+  for (let i = 0; i < 4; i++) {
+    calls = [];
+    if (i === 3) pending = []; // Between the open and closed position lists.
+    const result = await settle(syncAccount("bitunix"));
+    expect(queried()).toEqual([missing]);
+    expect(result.inserted).toBe(0);
+    expect(snapshot().bitunixUnresolvedPositionIds).toEqual([missing]);
+    expect(snapshot().bitunixFundingBackfillComplete).toBe(false);
+  }
+  history.push(position(missing));
+  emptyIds.clear();
+  calls = [];
+  expect((await settle(syncAccount("bitunix"))).inserted).toBe(3);
+  expect(queried()).toEqual([missing]);
+  expect(snapshot().bitunixUnresolvedPositionIds).toEqual([]);
+  const metadata = db
+    .select()
+    .from(executions)
+    .all()
+    .map((row) => JSON.parse(row.importMetadataJson!));
+  expect(
+    metadata
+      .filter((row) => row.group === `bitunix-position:${missing}` && row.reportedFunding !== 0)
+      .map((row) => [row.id, row.reportedFunding]),
+  ).toEqual([["bitunix:missing-close-b", 0.5]]);
+  calls = [];
+  expect((await settle(syncAccount("bitunix"))).inserted).toBe(0);
+  expect(queried()).toEqual([]);
+  expect(db.select().from(executions).all()).toHaveLength(624);
+});
+
+it.each(["price", "ctime"] as const)(
+  "recovers a historical fill with an invalid %s",
+  async (field) => {
+    history = [position("valid"), position("invalid")];
+    intercept = (url) => {
+      if (url.searchParams.get("positionId") !== "invalid") return;
+      const rows = fills("invalid");
+      rows[1] = { ...rows[1]!, [field]: "invalid" };
+      return reply({ tradeList: rows, total: rows.length });
+    };
+    await settle(syncAccount("bitunix"));
+    expect(db.select().from(executions).all()).toHaveLength(5);
+    calls = [];
+    intercept = undefined;
+    await settle(syncAccount("bitunix"));
+    expect(
+      calls
+        .filter(({ url }) => url.pathname.endsWith("get_history_trades"))
+        .map(({ url }) => url.searchParams.get("positionId")),
+    ).toEqual(field === "price" ? ["valid", "invalid"] : ["invalid"]);
+    expect(db.select().from(executions).all()).toHaveLength(6);
+    expect(snapshot().bitunixUnresolvedPositionIds).toEqual([]);
+  },
+);
+
 it("retries unresolved old positions instead of declaring funding backfill complete", async () => {
   history.push(position("missing"));
   emptyIds.add("missing");

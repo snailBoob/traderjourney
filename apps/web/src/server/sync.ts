@@ -99,6 +99,7 @@ const syncBitunixAccount = async (account: typeof accounts.$inferSelect): Promis
           bitunixCursorAt?: string;
           bitunixImportInitialized?: boolean;
           bitunixFundingBackfillComplete?: boolean;
+          bitunixHistorySweepVersion?: number;
           bitunixFundingVersion?: number;
           bitunixReconciliationVersion?: number;
           bitunixUnresolvedPositionIds?: string[];
@@ -119,10 +120,16 @@ const syncBitunixAccount = async (account: typeof accounts.$inferSelect): Promis
     // history to repair version 2's sign without blindly negating local data.
     // Execution reconciliation version 1 separately repairs all existing fills
     // once, including minute-truncated timestamps outside the rolling window.
+    // Older snapshots only prove coverage when every position was resolved.
+    // Once coverage is known, retry outstanding IDs without invalidating it.
+    const legacySweepComplete =
+      snapshot?.bitunixFundingBackfillComplete === true &&
+      snapshot.bitunixReconciliationVersion === 1;
+    const currentSweepComplete =
+      snapshot?.bitunixHistorySweepVersion === 1 &&
+      (snapshot.bitunixReconciliationVersion === 0 || snapshot.bitunixReconciliationVersion === 1);
     const fundingBackfill =
-      snapshot?.bitunixFundingBackfillComplete !== true ||
-      snapshot?.bitunixFundingVersion !== 3 ||
-      snapshot?.bitunixReconciliationVersion !== 1;
+      snapshot?.bitunixFundingVersion !== 3 || (!legacySweepComplete && !currentSweepComplete);
     const result = await syncBitunix(
       credentials,
       account.syncStartAt,
@@ -171,6 +178,7 @@ const syncBitunixAccount = async (account: typeof accounts.$inferSelect): Promis
             bitunixFundingBackfillComplete:
               result.fundingBackfillComplete && inserted.skipped === 0,
             bitunixFundingVersion: 3,
+            bitunixHistorySweepVersion: inserted.skipped === 0 ? 1 : 0,
             bitunixReconciliationVersion:
               result.fundingBackfillComplete && inserted.skipped === 0 ? 1 : 0,
             bitunixUnresolvedPositionIds: result.unresolvedPositionIds,
