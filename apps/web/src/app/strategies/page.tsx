@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { postJson, useApi } from "@/lib/use-api";
+import { orderedItems } from "@/lib/ordered-items";
 import { saveUiPreference, useUiPreferences } from "@/lib/ui-preferences-client";
 
 interface Playbook {
@@ -49,7 +50,8 @@ function PlaybookGrid({
   onDelete: (playbook: Playbook) => void;
 }) {
   const { data: uiSettings } = useUiPreferences();
-  const [ordered, setOrdered] = useState<Playbook[]>(playbooks);
+  const [orderIds, setOrderIds] = useState<string[]>([]);
+  const ordered = useMemo(() => orderedItems(playbooks, orderIds), [playbooks, orderIds]);
   const [cardHeight, setCardHeight] = useState<number | null>(null);
   const [columnCount, setColumnCount] = useState(1);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -87,15 +89,8 @@ function PlaybookGrid({
         savedIds = [];
       }
     }
-    const byId = new Map(playbooks.map((playbook) => [playbook.id, playbook]));
-    const next = [
-      ...savedIds
-        .map((id) => byId.get(id))
-        .filter((playbook): playbook is Playbook => Boolean(playbook)),
-      ...playbooks.filter((playbook) => !savedIds.includes(playbook.id)),
-    ];
-    setOrdered(next);
-  }, [playbooks, uiSettings]);
+    setOrderIds(savedIds);
+  }, [uiSettings]);
 
   useEffect(() => {
     const updateColumns = () => {
@@ -246,11 +241,9 @@ function PlaybookGrid({
         if (column[row]) next.push(column[row]!);
       }
     }
-    setOrdered(next);
-    void saveUiPreference(
-      "playbookOrder",
-      next.map((playbook) => playbook.id),
-    );
+    const ids = next.map((playbook) => playbook.id);
+    setOrderIds(ids);
+    void saveUiPreference("playbookOrder", ids);
     try {
       localStorage.removeItem(PLAYBOOK_ORDER_KEY);
     } catch {
