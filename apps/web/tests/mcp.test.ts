@@ -90,8 +90,12 @@ function request(method: string, params?: object, headers: Record<string, string
   );
 }
 
-async function call(name: string, args: object) {
-  const response = await request("tools/call", { name, arguments: args });
+async function call(name: string, args: object, credential = token) {
+  const response = await request(
+    "tools/call",
+    { name, arguments: args },
+    { Authorization: `Bearer ${credential}` },
+  );
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   return (await response.json()).result;
@@ -142,11 +146,15 @@ it("initializes and exposes only read-only tools for the legacy token", async ()
     "get_journal_attachment",
     "get_journal_day",
     "get_mcp_guide",
+    "get_missed_trade",
+    "get_missed_trade_snapshot",
     "get_trade",
     "get_trade_snapshot",
     "get_weekly_review",
     "list_journal_attachments",
+    "list_missed_trades",
     "list_note_templates",
+    "list_strategies",
     "list_summary_blocks",
     "list_trades",
     "preview_summary_block",
@@ -195,6 +203,201 @@ it("exposes the source independently and serves the original stored snapshot ove
     resource: { uri: snapshotUrl, mimeType: "image/png" },
   });
   expect(Buffer.from(file.resource.blob, "base64")).toEqual(bytes);
+});
+
+it("lists missed trades by journal date and symbol, and reads their notes and original snapshots", async () => {
+  const { db, missedTrades, snapshots } = data;
+  const tradingViewUrl = "https://www.tradingview.com/x/missed/";
+  db.insert(missedTrades)
+    .values([
+      {
+        id: "missed-a",
+        symbol: "ES",
+        observedAt: "2026-05-04",
+        createdAt: "2026-05-06",
+        notes: "Missed the retest",
+        tradingViewUrl,
+      },
+      { id: "missed-b", symbol: "ES", observedAt: "2026-05-04", createdAt: "2026-05-06" },
+      { id: "missed-c", symbol: "NQ", observedAt: "2026-05-04", createdAt: "2026-05-06" },
+      { id: "missed-d", symbol: "ES", observedAt: "2026-05-05", createdAt: "2026-05-06" },
+    ])
+    .run();
+  const args = { from: "2026-05-04", to: "2026-05-04", symbol: "es", limit: 1 };
+  const first = (await call("list_missed_trades", args)).structuredContent;
+  expect(first).toMatchObject({
+    timeZone: "Europe/Amsterdam",
+    total: 2,
+    nextOffset: 1,
+    missedTrades: [{ id: "missed-a" }],
+  });
+  expect(first.missedTrades[0]).not.toHaveProperty("notes");
+  expect(
+    (await call("list_missed_trades", { ...args, offset: 1 })).structuredContent,
+  ).toMatchObject({ nextOffset: null, missedTrades: [{ id: "missed-b" }] });
+  expect((await call("list_missed_trades", { from: args.to, to: "2026-05-03" })).isError).toBe(
+    true,
+  );
+
+  const id = "missed-a";
+  const detail = async () => (await call("get_missed_trade", { id })).structuredContent.missedTrade;
+  expect(await detail()).toMatchObject({
+    notes: "Missed the retest",
+    tradingViewUrl,
+    hasSnapshot: false,
+  });
+  expect((await call("get_missed_trade_snapshot", { id })).isError).toBe(true);
+  expect((await call("get_missed_trade", { id: "trade-b" })).isError).toBe(true);
+  expect((await call("get_missed_trade_snapshot", { id: "trade-b" })).isError).toBe(true);
+  const bytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  db.insert(snapshots)
+    .values({
+      id: "missed-image",
+      ownerType: "missed",
+      ownerId: id,
+      data: bytes,
+      mime: "image/png",
+      size: bytes.length,
+      createdAt: "2026-05-06",
+    })
+    .run();
+  const snapshotUrl = "http://localhost:3000/api/snapshots/missed/missed-a";
+  expect(await detail()).toMatchObject({ hasSnapshot: true, snapshotUrl });
+  expect((await call("get_missed_trade_snapshot", { id })).content).toEqual([
+    { type: "image", mimeType: "image/png", data: bytes.toString("base64") },
+  ]);
+  expect((await call("get_missed_trade_snapshot", { id, mode: "download" })).content).toEqual([
+    {
+      type: "resource",
+      resource: { uri: snapshotUrl, mimeType: "image/png", blob: bytes.toString("base64") },
+    },
+  ]);
+});
+
+it("protects note and strategy writes and persists validated assessments for both trade types", async () => {
+  const service = await import("../src/server/mcp-connections");
+  const writer = service.createMcpConnection("Trade editor", "read-write")!;
+  const write = (name: string, args: object) => call(name, args, writer.token);
+  const { db, missedTrades, playbooks } = data;
+  db.insert(missedTrades)
+    .values({
+      id: "missed-editor",
+      symbol: "ES",
+      observedAt: "2026-05-06",
+      createdAt: "2026-05-06",
+    })
+    .run();
+  db.insert(playbooks)
+    .values([
+      {
+        id: "retest",
+        name: "Retest",
+        rulesJson: '["Wait","Check volume"]',
+        createdAt: "2026-05-06",
+      },
+      { id: "breakout", name: "Breakout", rulesJson: '["Wait"]', createdAt: "2026-05-06" },
+    ])
+    .run();
+  try {
+    expect((await call("list_strategies", {})).structuredContent.strategies).toContainEqual(
+      expect.objectContaining({ id: "retest", name: "Retest", rules: ["Wait", "Check volume"] }),
+    );
+    for (const [type, id, note] of [
+      ["trade", "trade-c", "Waited for the retest"],
+      ["missed", "missed-editor", ""],
+    ]) {
+      const scope = { type, id };
+      const detail = async () => {
+        const { structuredContent } =
+          type === "trade"
+            ? await call("get_trade", { key: id })
+            : await call("get_missed_trade", { id });
+        return structuredContent.trade ?? structuredContent.missedTrade;
+      };
+      const replace = { scope, expectedNotes: note, notes: "Edited note" };
+      const select = { scope, strategyId: "retest" };
+      const assess = {
+        ...select,
+        checks: [
+          { rule: "Wait", followed: true },
+          { rule: "Check volume", followed: false },
+        ],
+      };
+      for (const [name, args] of [
+        ["replace_trade_notes", replace],
+        ["set_trade_strategy", select],
+        ["assess_trade_rules", assess],
+      ] as const) {
+        expect((await call(name, args)).isError).toBe(true);
+      }
+      expect((await write("replace_trade_notes", replace)).isError).toBeUndefined();
+      expect(
+        (await write("replace_trade_notes", { ...replace, notes: "Stale edit" })).isError,
+      ).toBe(true);
+      expect(await detail()).toMatchObject({
+        notes: replace.notes,
+        strategy: null,
+        ruleChecks: [],
+      });
+      expect(
+        (await write("set_trade_strategy", { ...select, strategyId: "unknown" })).isError,
+      ).toBe(true);
+      expect((await write("set_trade_strategy", select)).isError).toBeUndefined();
+      expect(
+        (await write("assess_trade_rules", { ...assess, strategyId: "breakout" })).isError,
+      ).toBe(true);
+      expect(
+        (
+          await write("assess_trade_rules", {
+            ...assess,
+            checks: [assess.checks[0], { rule: "Unknown", followed: true }],
+          })
+        ).isError,
+      ).toBe(true);
+      expect((await detail()).ruleChecks).toEqual([
+        { rule: "Wait", followed: null },
+        { rule: "Check volume", followed: null },
+      ]);
+      expect((await write("assess_trade_rules", assess)).isError).toBeUndefined();
+      expect(await detail()).toMatchObject({
+        strategy: { id: "retest", name: "Retest" },
+        ruleChecks: assess.checks,
+      });
+      expect(
+        (
+          await write("assess_trade_rules", {
+            ...assess,
+            checks: [{ rule: "Wait", followed: null }],
+          })
+        ).isError,
+      ).toBeUndefined();
+      expect((await detail()).ruleChecks).toEqual([
+        { rule: "Wait", followed: null },
+        { rule: "Check volume", followed: false },
+      ]);
+      await write("set_trade_strategy", { ...select, strategyId: "breakout" });
+      expect((await detail()).ruleChecks).toEqual([{ rule: "Wait", followed: null }]);
+      await write("set_trade_strategy", select);
+      expect((await detail()).ruleChecks[1].followed).toBe(type === "trade" ? false : null);
+      await write("set_trade_strategy", { ...select, strategyId: null });
+      expect(await detail()).toMatchObject({ strategy: null, ruleChecks: [] });
+      expect(
+        (
+          await write("replace_trade_notes", {
+            ...replace,
+            expectedNotes: replace.notes,
+            notes: "",
+          })
+        ).isError,
+      ).toBeUndefined();
+      expect(await detail()).toMatchObject({ notes: "" });
+    }
+  } finally {
+    service.revokeMcpConnection(writer.connection.id);
+  }
 });
 
 it("tests the MCP handshake without granting browser access to the MCP endpoint", async () => {

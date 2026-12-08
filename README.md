@@ -27,14 +27,19 @@ Set a password in **Settings → Security** before exposing the app beyond your 
 ## Connect an MCP client to your journal
 
 MCP is off by default. Set an installation password in **Settings → Security**, then
-open **Settings → MCP** to create or revoke a connection. Read gives access to trades
-and journal notes, and list text templates. Read/Write also lets your assistant add a new weekly review after
+open **Settings → MCP** to create or revoke a connection. Read gives access to recorded
+and missed trades, their notes and strategy assessments, available strategies,
+journal notes, and text templates. Use `get_trade_snapshot` or `get_missed_trade_snapshot`
+to view a stored TradingView image. Set `mode: "download"` to get the original image
+bytes from MCP. Read/Write also lets your assistant add a new weekly review after
 you approve the draft; the first save creates **Notes → Weekly AI reviews**. Use
 `update_weekly_review` to replace an existing review’s text, `add_weekly_review_attachment`
 to attach a PDF or image, and `remove_weekly_review_attachment` to remove one file by week and ID. Read/Write can also
 append a paragraph to a recorded trade with `append_trade_note`, and add, remove or
-replace tags with `update_trade_tags`. Neither option can overwrite existing trade notes,
-change other trade fields or place orders. Use **Open MCP guide**
+replace tags with `update_trade_tags`. For either trade type, use `replace_trade_notes`
+to replace notes after checking the current text, `set_trade_strategy` to select an
+existing strategy, and `assess_trade_rules` to mark rules followed, not followed, or
+not assessed. MCP cannot place orders. Use **Open MCP guide**
 in Settings, or call `get_mcp_guide` from your connected assistant for the workflow.
 
 For a Daily Journal date, Read/Write can append text with `append_journal_day_note`

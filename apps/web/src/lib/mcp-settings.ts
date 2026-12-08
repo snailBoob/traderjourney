@@ -29,8 +29,16 @@ export const MCP_GUIDE = [
     text: `Show the full draft first and ask for approval. With Read/Write, use save_weekly_review with the Monday of that week and the approved text. The first save creates Notes → ${REVIEW_FOLDER}. For an existing review, use update_weekly_review to replace its text while keeping its files. Use add_weekly_review_attachment for a PDF, PNG, JPEG or WebP up to 8 MiB. To remove one file, use remove_weekly_review_attachment with its ID from list_journal_attachments and the same weekStart.`,
   },
   {
-    title: "Add a trade note",
-    text: "With Read/Write, use a key from list_trades and pass it with your note to append_trade_note. The new paragraph appears after any existing notes. Use get_trade to read them.",
+    title: "Read trades and TradingView snapshots",
+    text: "Use list_trades and get_trade for recorded trades, or list_missed_trades and get_missed_trade for missed trades. Use get_trade_snapshot or get_missed_trade_snapshot to view a stored image. With mode download, the tool returns the original file bytes; your client may support saving them. The original TradingView link is listed separately, even when no image is stored.",
+  },
+  {
+    title: "Edit trade notes",
+    text: "With Read/Write, use replace_trade_notes for recorded and missed trades. Read the current notes first, then pass them unchanged as expectedNotes with the approved replacement. This prevents overwriting newer edits. For recorded trades, append_trade_note can still add a paragraph without replacing existing text.",
+  },
+  {
+    title: "Select a strategy and assess its rules",
+    text: "Use list_strategies to see the available strategies. With Read/Write, use set_trade_strategy for either kind of trade. Use assess_trade_rules with its selected strategy ID and exact rule text: true means followed, false means not followed, and null means not assessed. Leave rules without enough evidence unchanged. Switching the strategy of a missed trade clears its previous assessments.",
   },
   {
     title: "Read journal and weekly review files",

@@ -1,9 +1,21 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerSummaryTools } from "./summary-tools";
 import { plannedR, tradeR, type AnnotatedTrade } from "@traderjourney/core";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accounts, attachments, db, journalDays, notes, snapshots, trades } from "@/db";
+import {
+  accounts,
+  attachments,
+  db,
+  journalDays,
+  missedTrades,
+  missedTradeRuleChecks,
+  notes,
+  playbooks,
+  snapshots,
+  tradeRuleChecks,
+  trades,
+} from "@/db";
 import {
   attachmentMime,
   MAX_ATTACHMENT_BASE64_LENGTH,
@@ -12,6 +24,7 @@ import {
 import { newId, nowIso } from "./ids";
 import { MCP_GUIDE, type McpAccess } from "@/lib/mcp-settings";
 import { getTimeZone } from "./settings";
+import { outcomeTags } from "./outcome-tags";
 import { getTradeByKey, queryTrades, rowToTrade } from "./trades-query";
 import { saveWeeklyReview, weeklyReviewId } from "./weekly-review";
 import {
@@ -29,6 +42,17 @@ const annotations = {
 };
 
 const date = z.iso.date().describe("Calendar date in the journal timezone (YYYY-MM-DD)");
+const tradeId = z.string().min(1).max(500);
+const paging = {
+  limit: z.number().int().min(1).max(50).default(20),
+  offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+};
+const tradeScope = z.strictObject({
+  type: z.enum(["trade", "missed"]),
+  id: tradeId.describe("Trade key from list_trades or missed trade ID from list_missed_trades"),
+});
+type TradeScope = z.infer<typeof tradeScope>;
+type RuleCheck = { rule: string; followed: boolean | null };
 const weekStart = date.refine(
   (value) => new Date(`${value}T00:00:00Z`).getUTCDay() === 1,
   "weekStart must be a Monday",
@@ -133,11 +157,116 @@ function addAttachment(scope: z.infer<typeof attachmentScope>, name: string, bas
   );
 }
 
-const snapshotOwner = (key: string) =>
-  and(eq(snapshots.ownerType, "trade"), eq(snapshots.ownerId, key));
+const snapshotOwner = ({ type, id }: TradeScope) =>
+  and(eq(snapshots.ownerType, type), eq(snapshots.ownerId, id));
+
+function findStrategy(id: string | null) {
+  return id === null ? undefined : db.select().from(playbooks).where(eq(playbooks.id, id)).get();
+}
+
+function strategyRules(book: typeof playbooks.$inferSelect) {
+  return [...new Set(z.array(z.string()).parse(JSON.parse(book.rulesJson)))];
+}
+
+function strategyDetail(scope: TradeScope, strategyId: string | null) {
+  const book = findStrategy(strategyId);
+  if (!book) return { strategy: null, ruleChecks: [] };
+  const checks =
+    scope.type === "trade"
+      ? db
+          .select()
+          .from(tradeRuleChecks)
+          .where(
+            and(eq(tradeRuleChecks.tradeKey, scope.id), eq(tradeRuleChecks.playbookId, book.id)),
+          )
+          .all()
+      : db
+          .select()
+          .from(missedTradeRuleChecks)
+          .where(
+            and(
+              eq(missedTradeRuleChecks.missedTradeId, scope.id),
+              eq(missedTradeRuleChecks.playbookId, book.id),
+            ),
+          )
+          .all();
+  const followedByRule = new Map(checks.map(({ rule, followed }) => [rule, followed]));
+  return {
+    strategy: { id: book.id, name: book.name },
+    ruleChecks: strategyRules(book).map((rule) => ({
+      rule,
+      followed: followedByRule.get(rule) ?? null,
+    })),
+  };
+}
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+function scopedTrade(tx: Transaction, { type, id }: TradeScope) {
+  return type === "trade"
+    ? tx
+        .select({ notes: trades.notes, playbookId: trades.playbookId })
+        .from(trades)
+        .where(eq(trades.key, id))
+        .get()
+    : tx
+        .select({ notes: missedTrades.notes, playbookId: missedTrades.playbookId })
+        .from(missedTrades)
+        .where(eq(missedTrades.id, id))
+        .get();
+}
+
+function saveRuleCheck(
+  tx: Transaction,
+  scope: TradeScope,
+  playbookId: string,
+  { rule, followed }: RuleCheck,
+) {
+  const id = JSON.stringify([scope.id, playbookId, rule]);
+  if (scope.type === "trade") {
+    if (followed === null) tx.delete(tradeRuleChecks).where(eq(tradeRuleChecks.id, id)).run();
+    else
+      tx.insert(tradeRuleChecks)
+        .values({ id, tradeKey: scope.id, playbookId, rule, followed })
+        .onConflictDoUpdate({ target: tradeRuleChecks.id, set: { followed } })
+        .run();
+  } else {
+    if (followed === null)
+      tx.delete(missedTradeRuleChecks).where(eq(missedTradeRuleChecks.id, id)).run();
+    else
+      tx.insert(missedTradeRuleChecks)
+        .values({ id, missedTradeId: scope.id, playbookId, rule, followed })
+        .onConflictDoUpdate({ target: missedTradeRuleChecks.id, set: { followed } })
+        .run();
+  }
+}
 
 export function createJournalMcpServer(access: McpAccess, origin: string) {
-  const imageUrl = (key: string) => `${origin}/api/snapshots/trade/${encodeURIComponent(key)}`;
+  const imageUrl = ({ type, id }: TradeScope) =>
+    `${origin}/api/snapshots/${type}/${encodeURIComponent(id)}`;
+  const snapshotDetail = (scope: TradeScope) => {
+    const stored = db
+      .select({ id: snapshots.id })
+      .from(snapshots)
+      .where(snapshotOwner(scope))
+      .get();
+    return { hasSnapshot: Boolean(stored), snapshotUrl: stored ? imageUrl(scope) : null };
+  };
+  const getSnapshot = (scope: TradeScope, mode: "view" | "download") => {
+    const stored = db.select().from(snapshots).where(snapshotOwner(scope)).get();
+    if (!stored)
+      return failure(
+        `No stored snapshot. Check ${scope.type === "trade" ? "get_trade" : "get_missed_trade"} for the source URL.`,
+      );
+    const data = stored.data.toString("base64");
+    const mimeType = stored.mime;
+    return mode === "download"
+      ? {
+          content: [
+            { type: "resource" as const, resource: { uri: imageUrl(scope), mimeType, blob: data } },
+          ],
+        }
+      : { content: [{ type: "image" as const, mimeType, data }] };
+  };
   const server = new McpServer(
     { name: "traderjourney", version: "1.0.0" },
     {
@@ -205,6 +334,124 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
     },
   );
   if (access === "read-write") {
+    const write = { ...annotations, readOnlyHint: false, destructiveHint: true };
+    const notFound = () =>
+      failure(
+        "Trade not found. Use an ID from list_trades or list_missed_trades matching the scope type.",
+      );
+    server.registerTool(
+      "replace_trade_notes",
+      {
+        description:
+          "Replace notes on one recorded or missed trade with approved text. First read get_trade or get_missed_trade and pass the exact notes as expectedNotes (null if absent). A stale edit is rejected. An empty string clears the text.",
+        annotations: write,
+        inputSchema: {
+          scope: tradeScope,
+          expectedNotes: z.string().nullable(),
+          notes: z.string().max(100000),
+        },
+      },
+      ({ scope, expectedNotes, notes }) =>
+        db.transaction(
+          (tx) => {
+            const row = scopedTrade(tx, scope);
+            if (!row) return notFound();
+            if (row.notes !== expectedNotes)
+              return failure(
+                "Notes changed since you read them. Read the trade again before editing.",
+              );
+            if (scope.type === "trade")
+              tx.update(trades).set({ notes }).where(eq(trades.key, scope.id)).run();
+            else tx.update(missedTrades).set({ notes }).where(eq(missedTrades.id, scope.id)).run();
+            return result({ scope, notes });
+          },
+          { behavior: "immediate" },
+        ),
+    );
+    server.registerTool(
+      "set_trade_strategy",
+      {
+        description:
+          "Select an existing strategy for a recorded or missed trade, or pass null to unassign it. Get the ID from list_strategies. Switching a missed trade's strategy resets its rule assessments, as in the editor.",
+        annotations: write,
+        inputSchema: { scope: tradeScope, strategyId: tradeId.nullable() },
+      },
+      ({ scope, strategyId }) =>
+        db.transaction(
+          (tx) => {
+            const row = scopedTrade(tx, scope);
+            if (!row) return notFound();
+            if (
+              strategyId !== null &&
+              !tx
+                .select({ id: playbooks.id })
+                .from(playbooks)
+                .where(eq(playbooks.id, strategyId))
+                .get()
+            )
+              return failure("Strategy not found. Use an ID from list_strategies.");
+            if (row.playbookId !== strategyId) {
+              if (scope.type === "trade")
+                tx.update(trades)
+                  .set({ playbookId: strategyId })
+                  .where(eq(trades.key, scope.id))
+                  .run();
+              else {
+                tx.update(missedTrades)
+                  .set({ playbookId: strategyId })
+                  .where(eq(missedTrades.id, scope.id))
+                  .run();
+                tx.delete(missedTradeRuleChecks)
+                  .where(eq(missedTradeRuleChecks.missedTradeId, scope.id))
+                  .run();
+              }
+            }
+            return result({ scope, strategyId });
+          },
+          { behavior: "immediate" },
+        ),
+    );
+    server.registerTool(
+      "assess_trade_rules",
+      {
+        description:
+          "Save assessments on the currently selected strategy of a recorded or missed trade. Use exact rule text from get_trade or get_missed_trade. true = followed, false = not followed, null = not assessed. Omitted rules are unchanged. Do not guess missing assessments.",
+        annotations: write,
+        inputSchema: {
+          scope: tradeScope,
+          strategyId: tradeId,
+          checks: z
+            .array(z.strictObject({ rule: z.string().min(1), followed: z.boolean().nullable() }))
+            .min(1)
+            .max(100),
+        },
+      },
+      ({ scope, strategyId, checks }) =>
+        db.transaction(
+          (tx) => {
+            const row = scopedTrade(tx, scope);
+            if (!row) return notFound();
+            if (row.playbookId !== strategyId)
+              return failure(
+                "This strategy is not selected for the trade. Read the trade again or use set_trade_strategy.",
+              );
+            const book = tx.select().from(playbooks).where(eq(playbooks.id, strategyId)).get();
+            if (!book)
+              return failure(
+                "Strategy not found. Select an existing strategy with set_trade_strategy.",
+              );
+            const rules = new Set(strategyRules(book));
+            if (
+              checks.some(({ rule }) => !rules.has(rule)) ||
+              new Set(checks.map(({ rule }) => rule)).size !== checks.length
+            )
+              return failure("Use each exact rule from the selected strategy at most once.");
+            for (const check of checks) saveRuleCheck(tx, scope, strategyId, check);
+            return result({ scope, strategyId, checks });
+          },
+          { behavior: "immediate" },
+        ),
+    );
     server.registerTool(
       "append_journal_day_note",
       {
@@ -400,6 +647,122 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
   }
 
   server.registerTool(
+    "list_strategies",
+    {
+      description:
+        "List available strategies (playbooks) with IDs, descriptions and exact checklist rules. Use nextOffset for more results.",
+      annotations,
+      inputSchema: paging,
+    },
+    ({ limit, offset }) => {
+      const { total } = db.select({ total: count() }).from(playbooks).get()!;
+      const page = db
+        .select()
+        .from(playbooks)
+        .orderBy(playbooks.name, playbooks.id)
+        .limit(limit)
+        .offset(offset)
+        .all();
+      return result({
+        total,
+        nextOffset: offset + page.length < total ? offset + page.length : null,
+        strategies: page.map((book) => ({
+          id: book.id,
+          name: book.name,
+          description: book.description,
+          rules: strategyRules(book),
+        })),
+      });
+    },
+  );
+  server.registerTool(
+    "list_missed_trades",
+    {
+      description:
+        "List missed trades, newest observation date first. Dates are inclusive in the journal timezone. Use nextOffset for more results and get_missed_trade for notes and rule assessments.",
+      annotations,
+      inputSchema: {
+        from: date.optional(),
+        to: date.optional(),
+        symbol: singleFilter.describe("Exact instrument symbol, case insensitive").optional(),
+        ...paging,
+      },
+    },
+    ({ from, to, symbol, limit, offset }) => {
+      if (from && to && from > to) return failure("From must be on or before to.");
+      const day = sql<string>`substr(${missedTrades.observedAt}, 1, 10)`;
+      const filters = and(
+        from ? gte(day, from) : undefined,
+        to ? lte(day, to) : undefined,
+        symbol ? eq(sql<string>`upper(${missedTrades.symbol})`, symbol.toUpperCase()) : undefined,
+      );
+      const { total } = db.select({ total: count() }).from(missedTrades).where(filters).get()!;
+      const page = db
+        .select({
+          id: missedTrades.id,
+          symbol: missedTrades.symbol,
+          observedAt: missedTrades.observedAt,
+          strategyId: missedTrades.playbookId,
+          outcome: missedTrades.outcome,
+        })
+        .from(missedTrades)
+        .where(filters)
+        .orderBy(desc(missedTrades.observedAt), desc(missedTrades.createdAt), missedTrades.id)
+        .limit(limit)
+        .offset(offset)
+        .all();
+      const labels = new Map(outcomeTags().map(({ id, label }) => [id, label]));
+      return result({
+        timeZone: getTimeZone(),
+        total,
+        nextOffset: offset + page.length < total ? offset + page.length : null,
+        missedTrades: page.map(({ outcome, ...row }) => ({
+          ...row,
+          outcome: outcome ? (labels.get(outcome) ?? outcome) : null,
+        })),
+      });
+    },
+  );
+  server.registerTool(
+    "get_missed_trade",
+    {
+      description:
+        "Read a missed trade including notes, tags, outcome, rule assessments, and the original TradingView URL. Use an ID from list_missed_trades and get_missed_trade_snapshot for stored image bytes.",
+      annotations,
+      inputSchema: { id: tradeId },
+    },
+    ({ id }) => {
+      const row = db.select().from(missedTrades).where(eq(missedTrades.id, id)).get();
+      if (!row) return failure("Missed trade not found. Use an ID from list_missed_trades.");
+      const scope = { type: "missed", id } as const;
+      return result({
+        timeZone: getTimeZone(),
+        missedTrade: {
+          id,
+          symbol: row.symbol,
+          observedAt: row.observedAt,
+          outcome: outcomeTags().find((tag) => tag.id === row.outcome)?.label ?? row.outcome,
+          tags: z.array(z.string()).parse(JSON.parse(row.tagsJson ?? "[]")),
+          notes: row.notes,
+          tradingViewUrl: row.tradingViewUrl,
+          ...strategyDetail(scope, row.playbookId),
+          ...snapshotDetail(scope),
+        },
+      });
+    },
+  );
+  const snapshotMode = z.enum(["view", "download"]).default("view");
+  server.registerTool(
+    "get_missed_trade_snapshot",
+    {
+      description:
+        "View the stored missed-trade snapshot or download its original bytes from the embedded resource's base64 blob. Use an ID from list_missed_trades. For the TradingView source URL use get_missed_trade.",
+      annotations,
+      inputSchema: { id: tradeId, mode: snapshotMode },
+    },
+    ({ id, mode }) => getSnapshot({ type: "missed", id }, mode),
+  );
+  server.registerTool(
     "list_trades",
     {
       description:
@@ -411,8 +774,7 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
         accountId: singleFilter.describe("Account ID from a trade result").optional(),
         symbol: singleFilter.describe("Exact instrument symbol, case insensitive").optional(),
         status: z.enum(["open", "closed", "win", "loss", "breakeven"]).optional(),
-        limit: z.number().int().min(1).max(50).default(20),
-        offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+        ...paging,
       },
     },
     ({ from, to, accountId, symbol, status, limit, offset }) => {
@@ -438,19 +800,15 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
     "get_trade",
     {
       description:
-        "Read one recorded trade including notes, tags, mistakes, prices, P&L, the original TradingView URL and a browser link to the stored snapshot. Use its key from list_trades. Use get_trade_snapshot for image bytes with MCP access.",
+        "Read one recorded trade including notes, tags, mistakes, prices, P&L, strategy rule assessments, the TradingView URL and a browser link to the stored snapshot. Use a key from list_trades and get_trade_snapshot for stored image bytes.",
       annotations,
-      inputSchema: { key: z.string().min(1).max(500) },
+      inputSchema: { key: tradeId },
     },
     ({ key }) => {
       const row = getTradeByKey(key);
       if (!row) return failure("Trade not found. Use a key returned by list_trades.");
       const trade = rowToTrade(row);
-      const stored = db
-        .select({ id: snapshots.id })
-        .from(snapshots)
-        .where(snapshotOwner(key))
-        .get();
+      const scope = { type: "trade", id: key } as const;
       return result({
         timeZone: getTimeZone(),
         trade: {
@@ -465,8 +823,8 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
           realizedR: tradeR(trade),
           notes: row.notes,
           tradingViewUrl: row.tradingViewUrl,
-          hasSnapshot: Boolean(stored),
-          snapshotUrl: stored ? imageUrl(key) : null,
+          ...strategyDetail(scope, row.playbookId),
+          ...snapshotDetail(scope),
         },
       });
     },
@@ -479,27 +837,11 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
         "View the stored trade snapshot as an image, or use download mode to save its original bytes from the embedded resource's base64 blob. Use a key from list_trades. For the TradingView source URL use get_trade.",
       annotations,
       inputSchema: {
-        key: z.string().min(1).max(500),
-        mode: z.enum(["view", "download"]).default("view"),
+        key: tradeId,
+        mode: snapshotMode,
       },
     },
-    ({ key, mode }) => {
-      const stored = db.select().from(snapshots).where(snapshotOwner(key)).get();
-      if (!stored)
-        return failure("No stored snapshot for this trade. Check get_trade for the source URL.");
-      const data = stored.data.toString("base64");
-      if (mode === "download") {
-        return {
-          content: [
-            {
-              type: "resource",
-              resource: { uri: imageUrl(key), mimeType: stored.mime, blob: data },
-            },
-          ],
-        };
-      }
-      return { content: [{ type: "image", mimeType: stored.mime, data }] };
-    },
+    ({ key, mode }) => getSnapshot({ type: "trade", id: key }, mode),
   );
 
   server.registerTool(
