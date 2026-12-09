@@ -1,5 +1,5 @@
 "use client";
-import { Children, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MonetaryValue } from "./privacy";
 
@@ -12,30 +12,46 @@ export type SummaryValues = ({
 
 export function SummarySlots({
   blocks,
-  children,
+  defaults,
+  journal = false,
 }: {
   blocks?: SummaryValues;
-  children: ReactNode;
+  defaults: { title: string; value: ReactNode; detail?: ReactNode }[];
+  journal?: boolean;
 }) {
-  return Children.map(children, (original, index) => {
+  return defaults.map((original, index) => {
     const block = blocks?.[index];
-    if (!block) return original;
-    const formatted =
-      block.value == null
-        ? "—"
-        : new Intl.NumberFormat(undefined, {
-            style: block.unit === "percent" ? "percent" : "decimal",
-            maximumFractionDigits: 2,
-          }).format(block.value) + (block.unit === "R" ? " R" : "");
+    const title = block?.title ?? original.title;
+    let value = original.value;
+    if (block) {
+      const formatted =
+        block.value == null
+          ? "—"
+          : new Intl.NumberFormat(undefined, {
+              style: block.unit === "percent" ? "percent" : "decimal",
+              maximumFractionDigits: 2,
+            }).format(block.value) + (block.unit === "R" ? " R" : "");
+      value = block.sensitive ? <MonetaryValue>{formatted}</MonetaryValue> : formatted;
+    }
+    if (journal)
+      return (
+        <Card key={original.title}>
+          <CardContent className="py-4">
+            <p className="text-xs text-muted-foreground">{title}</p>
+            <p className="mt-1 text-2xl font-semibold tnum">{value}</p>
+          </CardContent>
+        </Card>
+      );
     return (
-      <Card>
+      <Card key={original.title}>
         <CardHeader>
-          <CardTitle>{block.title}</CardTitle>
+          <CardTitle>{title}</CardTitle>
         </CardHeader>
         <CardContent>
-          <span className="text-xl font-semibold tnum">
-            {block.sensitive ? <MonetaryValue>{formatted}</MonetaryValue> : formatted}
-          </span>
+          <span className="text-xl font-semibold tnum">{value}</span>
+          {!block && original.detail != null && (
+            <span className="ml-2 text-xs text-muted-foreground">{original.detail}</span>
+          )}
         </CardContent>
       </Card>
     );

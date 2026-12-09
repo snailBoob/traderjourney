@@ -8,7 +8,6 @@ import { type Missed, type Playbook } from "./types";
 
 import { FilterBar, useFilters } from "@/components/filter-bar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SummarySlots, type SummaryValues } from "@/components/summary-slots";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { postJson, useApi } from "@/lib/use-api";
@@ -111,43 +110,23 @@ function MissedContent() {
 
         <div className="space-y-3 p-4">
           <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
-            <SummarySlots blocks={data?.blocks}>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Number of missed trades</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <span className="text-xl font-semibold tnum">{totals.total}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">{selectedStrategyName}</span>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Back to entry %</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <span className="text-xl font-semibold tnum">{totals.backPercent}%</span>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Extended to 2R %</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <span className="text-xl font-semibold tnum">{totals.extendedPercent}%</span>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Rules followed %</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <span className="text-xl font-semibold tnum">
-                    {totals.rulesFollowedPercent === null ? "–" : `${totals.rulesFollowedPercent}%`}
-                  </span>
-                </CardContent>
-              </Card>
-            </SummarySlots>
+            <SummarySlots
+              blocks={data?.blocks}
+              defaults={[
+                {
+                  title: "Number of missed trades",
+                  value: totals.total,
+                  detail: selectedStrategyName,
+                },
+                { title: "Back to entry %", value: `${totals.backPercent}%` },
+                { title: "Extended to 2R %", value: `${totals.extendedPercent}%` },
+                {
+                  title: "Rules followed %",
+                  value:
+                    totals.rulesFollowedPercent === null ? "–" : `${totals.rulesFollowedPercent}%`,
+                },
+              ]}
+            />
           </div>
 
           <MissedTradesTable

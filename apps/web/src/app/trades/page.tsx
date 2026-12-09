@@ -21,7 +21,7 @@ import { Pnl } from "@/components/pnl";
 import { MonetaryValue } from "@/components/privacy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { SummarySlots, type SummaryValues } from "@/components/summary-slots";
 import { Skeleton } from "@/components/ui/skeleton";
 import Loading from "@/app/loading";
@@ -531,51 +531,29 @@ function Trades() {
       <div className="space-y-3 p-4">
         {m && (
           <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
-            <SummarySlots blocks={data?.blocks}>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Net cumulative P&L</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <Pnl value={m.netPnl} className="text-xl font-semibold" />
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    {m.closedTrades} trades
-                  </span>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Profit factor</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <span className="text-xl font-semibold tnum">
-                    {m.profitFactorIsInfinite
-                      ? "∞"
-                      : m.profitFactor === null
-                        ? "—"
-                        : fmtNumber(m.profitFactor)}
-                  </span>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Trade win %</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <span className="text-xl font-semibold tnum">{fmtPercent(m.winRate)}</span>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Avg win / loss</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <span className="text-xl font-semibold tnum">
-                    {m.avgWinLossRatio === null ? "—" : fmtNumber(m.avgWinLossRatio)}
-                  </span>
-                </CardContent>
-              </Card>
-            </SummarySlots>
+            <SummarySlots
+              blocks={data?.blocks}
+              defaults={[
+                {
+                  title: "Net cumulative P&L",
+                  value: <Pnl value={m.netPnl} />,
+                  detail: `${m.closedTrades} trades`,
+                },
+                {
+                  title: "Profit factor",
+                  value: m.profitFactorIsInfinite
+                    ? "∞"
+                    : m.profitFactor === null
+                      ? "—"
+                      : fmtNumber(m.profitFactor),
+                },
+                { title: "Trade win %", value: fmtPercent(m.winRate) },
+                {
+                  title: "Avg win / loss",
+                  value: m.avgWinLossRatio === null ? "—" : fmtNumber(m.avgWinLossRatio),
+                },
+              ]}
+            />
           </div>
         )}
 

@@ -8,7 +8,6 @@ import { AddTradeDialog } from "@/components/add-trade-dialog";
 import { FilterBar, useFilters } from "@/components/filter-bar";
 import { JournalQuickEditModal as JournalModal } from "@/components/journal-quick-edit-modal";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { saveUiPreference, useUiPreferences } from "@/lib/ui-preferences-client";
 import { useApi } from "@/lib/use-api";
@@ -243,32 +242,31 @@ function Journal() {
         }
       />
       <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
-        <SummarySlots blocks={data?.blocks}>
-          <Summary
-            title="Consecutive winning days"
-            value={String(data?.summary.consecutiveWinningDays ?? "–")}
-          />
-          <Summary
-            title="Consecutive losing days"
-            value={String(data?.summary.consecutiveLosingDays ?? "–")}
-          />
-          <Summary
-            title="According to Daily Bias"
-            value={
-              data?.summary.accordingToDailyBias == null
-                ? "–"
-                : fmtPercent(data.summary.accordingToDailyBias, 0)
-            }
-          />
-          <Summary
-            title="Routine completion"
-            value={
-              data?.summary.routineCompletion == null
-                ? "–"
-                : fmtPercent(data.summary.routineCompletion, 0)
-            }
-          />
-        </SummarySlots>
+        <SummarySlots
+          journal
+          blocks={data?.blocks}
+          defaults={[
+            {
+              title: "Consecutive winning days",
+              value: data?.summary.consecutiveWinningDays ?? "–",
+            },
+            { title: "Consecutive losing days", value: data?.summary.consecutiveLosingDays ?? "–" },
+            {
+              title: "According to Daily Bias",
+              value:
+                data?.summary.accordingToDailyBias == null
+                  ? "–"
+                  : fmtPercent(data.summary.accordingToDailyBias, 0),
+            },
+            {
+              title: "Routine completion",
+              value:
+                data?.summary.routineCompletion == null
+                  ? "–"
+                  : fmtPercent(data.summary.routineCompletion, 0),
+            },
+          ]}
+        />
       </div>
       <div className="space-y-3 px-4 pb-4">
         {error && (
@@ -442,17 +440,6 @@ function Journal() {
         }}
       />
     </div>
-  );
-}
-
-function Summary({ title, value }: { title: string; value: string }) {
-  return (
-    <Card>
-      <CardContent className="py-4">
-        <p className="text-xs text-muted-foreground">{title}</p>
-        <p className="mt-1 text-2xl font-semibold tnum">{value}</p>
-      </CardContent>
-    </Card>
   );
 }
 
