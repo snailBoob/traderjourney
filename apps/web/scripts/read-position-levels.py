@@ -32,7 +32,15 @@ def recognize(image, tessdata, alternate, wanted):
                 continue
             x,y,w,h = candidates[0]
             patch = rgb.crop((x+1,y+1,x+w-1,y+h-1))
-            ink = Image.fromarray(np.asarray(patch).min(axis=2))
+            pixels = np.asarray(patch).min(axis=2)
+            # Rounded corners expose chart pixels that OCR reads as punctuation.
+            # Mask only the corner padding, including its antialiased edge.
+            if mask[y, x] <= 90:
+                pad = h // 4
+                background = pixels.min()
+                for rows in (pixels[:pad], pixels[-pad:]):
+                    rows[:, :pad] = rows[:, -pad:] = background
+            ink = Image.fromarray(pixels)
             if not alternate and ink.getextrema()[1] - ink.getextrema()[0] < 60:
                 continue
             # Avoid over-enlarging labels from high-resolution snapshots.
