@@ -101,6 +101,58 @@ async function call(name: string, args: object, credential = token) {
   return (await response.json()).result;
 }
 
+it("only writers can sync a connected Bitunix account", async () => {
+  const service = await import("../src/server/mcp-connections");
+  const writer = service.createMcpConnection("Sync test", "read-write")!;
+  const sync = vi.spyOn(await import("../src/server/sync"), "syncAccount");
+  const { db, accounts } = data;
+  const accountId = "test-bitunix";
+  db.insert(accounts)
+    .values({
+      id: accountId,
+      name: "Test",
+      kind: "sync",
+      broker: "bitunix",
+      createdAt: "2026-01-01",
+    })
+    .run();
+  try {
+    sync.mockRejectedValue(new Error("private broker details"));
+    expect((await call("sync_account", { accountId })).isError).toBe(true);
+    expect((await call("sync_account", { accountId: "main" }, writer.token)).isError).toBe(true);
+    expect(sync).not.toHaveBeenCalled();
+    const failed = await call("sync_account", { accountId }, writer.token);
+    expect(failed.isError).toBe(true);
+    expect(JSON.stringify(failed)).not.toContain("private broker details");
+    sync.mockResolvedValue({
+      accountId,
+      inserted: 1,
+      duplicates: 0,
+      skipped: 0,
+      skippedReasons: [],
+      fetched: 1,
+      positions: 1,
+      openOrders: 2,
+      equity: 1200,
+      syncedAt: "2026-12-25T18:00:00Z",
+    });
+    const response = await call("sync_account", { accountId }, writer.token);
+    expect(sync).toHaveBeenCalledWith(accountId);
+    expect(response.structuredContent).toEqual({
+      accountId,
+      inserted: 1,
+      positions: 1,
+      openOrders: 2,
+      syncedAt: "2026-12-25T18:00:00Z",
+    });
+  } finally {
+    sync.mockRestore();
+    service.revokeMcpConnection(writer.connection.id);
+    const { eq } = await import("drizzle-orm");
+    db.delete(accounts).where(eq(accounts.id, accountId)).run();
+  }
+});
+
 it("requires explicit opt-in and the MCP token, regardless of browser access", async () => {
   vi.stubEnv("JOURNAL_MCP_TOKEN", "");
   expect((await request("tools/list")).status).toBe(404);

@@ -334,6 +334,31 @@ export function createJournalMcpServer(access: McpAccess, origin: string) {
     },
   );
   if (access === "read-write") {
+    server.registerTool(
+      "sync_account",
+      {
+        description:
+          "Refresh one Bitunix account's orders, positions and executions in the journal. Use the accountId from list_trades. Does not place or change orders.",
+        annotations: { ...annotations, readOnlyHint: false, openWorldHint: true },
+        inputSchema: { accountId: z.string().min(1).max(200) },
+      },
+      async ({ accountId }) => {
+        const account = db
+          .select({ kind: accounts.kind, broker: accounts.broker })
+          .from(accounts)
+          .where(eq(accounts.id, accountId))
+          .get();
+        if (account?.kind !== "sync" || account.broker !== "bitunix")
+          return failure("Choose a connected Bitunix account.");
+        try {
+          const { syncAccount } = await import("./sync");
+          const { inserted, positions, openOrders, syncedAt } = await syncAccount(accountId);
+          return result({ accountId, inserted, positions, openOrders, syncedAt });
+        } catch {
+          return failure("Sync failed. Check the Bitunix connection in TraderJourney.");
+        }
+      },
+    );
     const write = { ...annotations, readOnlyHint: false, destructiveHint: true };
     const notFound = () =>
       failure(
