@@ -551,6 +551,9 @@ it("previews a formula, changes only the intended slot and rejects stale or unau
       definition: {
         title: "Average daily R",
         unit: "R",
+        symbol: "Σ",
+        color: "#006300",
+        decimalSeparator: ",",
         terms: [{ field: "realizedR", aggregate: "sum", daily: "average" }],
       },
     };
@@ -575,6 +578,7 @@ it("previews a formula, changes only the intended slot and rejects stale or unau
     expect((await write()).structuredContent.slot).toBe(3);
     expect((await write()).isError).toBe(true);
     const after = await read();
+    expect(after[2].definition).toEqual(args.definition);
     expect(after.map((v: { title: string }) => v.title)).toEqual([
       before[0].title,
       before[1].title,

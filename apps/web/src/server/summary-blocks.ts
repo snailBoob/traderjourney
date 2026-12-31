@@ -32,9 +32,23 @@ export function blockValue(
       ["netPnl", "grossPnl", "fees", "avgEntry", "avgExit"].includes(f),
     ),
   );
+  const [term] = definition.terms;
+  const journalNetTotal =
+    page === "journal" &&
+    definition.title === "Total Net P&L" &&
+    definition.unit === "number" &&
+    definition.terms.length === 1 &&
+    term &&
+    "field" in term &&
+    term.field === "netPnl" &&
+    term.aggregate === "sum" &&
+    !term.daily;
   return {
     title: definition.title,
     unit: definition.unit,
+    symbol: definition.symbol ?? (journalNetTotal ? "$" : undefined),
+    color: definition.color ?? (journalNetTotal ? "pnl" : undefined),
+    decimalSeparator: definition.decimalSeparator ?? (journalNetTotal ? "." : undefined),
     value: calculate(page, definition, rows, stats),
     sensitive,
   };

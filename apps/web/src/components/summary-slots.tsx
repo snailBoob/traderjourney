@@ -2,13 +2,36 @@
 import type { ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MonetaryValue } from "./privacy";
+import { pnlClass } from "@/lib/utils";
+import type { Definition } from "@/server/summary-formula";
 
-export type SummaryValues = ({
-  title: string;
+type SummaryValue = Pick<Definition, "title" | "unit" | "symbol" | "color" | "decimalSeparator"> & {
   value: number | null;
-  unit: "percent" | "R" | "number";
   sensitive: boolean;
-} | null)[];
+};
+export type SummaryValues = (SummaryValue | null)[];
+
+function formattedValue({ value, unit, symbol, color, decimalSeparator }: SummaryValue) {
+  if (value == null) return "—";
+  const locale =
+    decimalSeparator === "." ? "en-US" : decimalSeparator === "," ? "de-DE" : undefined;
+  const signed = color === "pnl";
+  const formatter = new Intl.NumberFormat(locale, {
+    style: unit === "percent" ? "percent" : "decimal",
+    signDisplay: signed ? "exceptZero" : "auto",
+    minimumFractionDigits: symbol ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+  const text =
+    formatter.format(value).replace(/^([+-]?)/, (_, sign) => sign + (symbol ?? "")) +
+    (unit === "R" ? " R" : "");
+  if (!color) return text;
+  return signed ? (
+    <span className={pnlClass(value)}>{text}</span>
+  ) : (
+    <span style={{ color }}>{text}</span>
+  );
+}
 
 export function SummarySlots({
   blocks,
@@ -24,13 +47,7 @@ export function SummarySlots({
     const title = block?.title ?? original.title;
     let value = original.value;
     if (block) {
-      const formatted =
-        block.value == null
-          ? "—"
-          : new Intl.NumberFormat(undefined, {
-              style: block.unit === "percent" ? "percent" : "decimal",
-              maximumFractionDigits: 2,
-            }).format(block.value) + (block.unit === "R" ? " R" : "");
+      const formatted = formattedValue(block);
       value = block.sensitive ? <MonetaryValue>{formatted}</MonetaryValue> : formatted;
     }
     if (journal)

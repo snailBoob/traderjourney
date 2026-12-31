@@ -27,6 +27,22 @@ const term = z.strictObject({
 });
 export const definitionSchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
+  symbol: z
+    .string()
+    .trim()
+    .min(1)
+    .max(8)
+    .optional()
+    .describe("Display prefix, e.g. $ or €. No conversion."),
+  color: z
+    .string()
+    .regex(/^(pnl|#[0-9a-fA-F]{6})$/)
+    .optional()
+    .describe("Use pnl for signed green/red values or a fixed #RRGGBB color."),
+  decimalSeparator: z
+    .enum([".", ","])
+    .optional()
+    .describe("Decimal mark. Omit for browser locale."),
   unit: z
     .enum(["number", "R", "percent"])
     .describe("Percent displays a fraction multiplied by 100."),
